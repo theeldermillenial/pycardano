@@ -1,5 +1,6 @@
+import inspect
 import time
-from typing import Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 from cachetools import Cache, LRUCache, TTLCache, func
 from ogmios.client import Client as OgmiosClient
@@ -36,6 +37,30 @@ ALONZO_COINS_PER_UTXO_WORD = 34482
 DEFAULT_REFETCH_INTERVAL = 1000
 
 __all__ = ["OgmiosV6ChainContext", "OgmiosChainContext", "KupoOgmiosV6ChainContext"]
+
+
+# Ogmios v7 renamed this protocol parameter; ogmios-python only knows the v6 name.
+_RENAMED_PROTOCOL_PARAMETERS = {
+    "maxReferenceScriptsSizePerTransaction": "maxReferenceScriptsSize",
+}
+
+_KNOWN_PROTOCOL_PARAMETERS = frozenset(
+    inspect.signature(OgmiosProtocolParameters.__init__).parameters
+) - {"self"}
+
+
+def _normalize_protocol_parameters_response(response: Any) -> Any:
+    """Map an Ogmios v6 or v7 protocol parameters reply onto the fields
+    ``ogmios.datatypes.ProtocolParameters`` accepts."""
+    result = response.get("result") if isinstance(response, dict) else None
+    if not isinstance(result, dict):
+        return response
+    normalized = {}
+    for key, value in result.items():
+        key = _RENAMED_PROTOCOL_PARAMETERS.get(key, key)
+        if key in _KNOWN_PROTOCOL_PARAMETERS:
+            normalized[key] = value
+    return {**response, "result": normalized}
 
 
 class OgmiosV6ChainContext(ChainContext):
@@ -148,7 +173,12 @@ class OgmiosV6ChainContext(ChainContext):
         with OgmiosClient(
             self.host, self.port, self.path, self.secure, self.additional_headers
         ) as client:
-            protocol_parameters, _ = client.query_protocol_parameters.execute()
+            query = client.query_protocol_parameters
+            query.send()
+            response = _normalize_protocol_parameters_response(client.receive())
+            protocol_parameters, _ = query._parse_QueryProtocolParameters_response(
+                response
+            )
             pyc_protocol_params = ProtocolParameters(
                 min_fee_constant=protocol_parameters.min_fee_constant.lovelace,
                 min_fee_coefficient=protocol_parameters.min_fee_coefficient,
