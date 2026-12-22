@@ -17,6 +17,7 @@ import base58
 from cbor2 import CBORTag
 from typing_extensions import override
 
+from pycardano._strict import decoding_cbor
 from pycardano.crypto.bech32 import decode, encode
 from pycardano.exception import (
     DecodingException,
@@ -412,6 +413,10 @@ class Address(CBORSerializable):
     def from_primitive(cls: Type[Address], value: Union[bytes, str]) -> Address:
         # Convert string to bytes
         if isinstance(value, str):
+            # A bech32 or base58 string is a Python convenience. In CBOR an address
+            # is a byte string, and Haskell refuses a text string there.
+            if decoding_cbor():
+                raise DeserializeException("Address: expected bytes, got a text string")
             # Check for Byron Base58 prefixes (common Byron patterns)
             if value.startswith(("Ae2td", "Ddz")):
                 return cls._from_byron_base58(value)

@@ -229,3 +229,28 @@ def test_save_load_address():
         assert address == loaded_address
     finally:
         os.unlink(tmp_path)
+
+
+# --- bytes only where the CDDL says bytes (vibe-node pycardano audit, fix #5) ------
+
+
+def test_address_text_refused_from_cbor_but_accepted_from_python():
+    from pycardano.exception import DeserializeException
+    from pycardano.hash import TransactionId
+    from pycardano.serialization import dumps
+    from pycardano.transaction import TransactionInput
+
+    addr = Address.from_primitive(bytes([0x61]) + b"\xab" * 28)
+    text = addr.encode()
+    # The Python convenience stays: bech32 and hex strings build the objects.
+    assert Address.from_primitive(text) == addr
+    assert TransactionId.from_primitive("00" * 32).payload == bytes(32)
+    assert TransactionInput.from_primitive(["00" * 32, 0]).index == 0
+    # From CBOR, a text string where the CDDL says bytes is refused, as Haskell
+    # refuses it ("expected bytes").
+    with pytest.raises(DeserializeException):
+        Address.from_cbor(dumps(text))
+    with pytest.raises(DeserializeException):
+        TransactionId.from_cbor(dumps("00" * 32))
+    with pytest.raises(DeserializeException):
+        TransactionInput.from_cbor(dumps(["00" * 32, 0]))

@@ -3,7 +3,8 @@
 import sys
 from typing import Type, TypeVar, Union
 
-from pycardano._strict import InvalidByteSizeException
+from pycardano._strict import InvalidByteSizeException, decoding_cbor
+from pycardano.exception import DeserializeException
 from pycardano.serialization import CBORSerializable, limit_primitive_type
 
 __all__ = [
@@ -91,6 +92,12 @@ class ConstrainedBytes(CBORSerializable):
     @limit_primitive_type(bytes, str)
     def from_primitive(cls: Type[T], value: Union[bytes, str]) -> T:
         if isinstance(value, str):
+            # A hex string is a Python convenience. In CBOR the CDDL says bytes, and
+            # Haskell refuses a text string there ("expected bytes").
+            if decoding_cbor():
+                raise DeserializeException(
+                    f"{cls.__name__}: expected bytes, got a text string"
+                )
             value = bytes.fromhex(value)
         return cls(value)
 
