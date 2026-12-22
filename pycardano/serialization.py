@@ -39,6 +39,7 @@ from cbor2 import undefined
 from frozenlist import FrozenList
 from pprintpp import pformat
 
+from pycardano._strict import _DECODING_CBOR, check_arity, check_tag, decoding_cbor
 from pycardano.cbor import FrozenDict, cbor2
 from pycardano.exception import DeserializeException, SerializeException
 from pycardano.types import check_type, typechecked
@@ -1190,11 +1191,20 @@ class CBORSerializable:
         if type(payload) is str:
             payload = bytes.fromhex(payload)
 
-        assert isinstance(payload, bytes)
+        if not isinstance(payload, bytes):
+            raise DeserializeException(
+                f"from_cbor expects bytes or a hex string, got {type(payload).__name__}"
+            )
 
-        value = loads(payload)
-
-        return cls.from_primitive(value)
+        # Mark the decode as coming from CBOR for the duration of the call, so that
+        # ``from_primitive`` methods apply the CBOR rules (exact record sizes, bytes
+        # where the CDDL says bytes) rather than their Python conveniences.
+        token = _DECODING_CBOR.set(True)
+        try:
+            value = loads(payload)
+            return cls.from_primitive(value)
+        finally:
+            _DECODING_CBOR.reset(token)
 
     def __repr__(self):
         return pformat(vars(self), indent=2)
@@ -1646,6 +1656,27 @@ _ARRAY_FIELD_PLAN_CACHE: (
     "WeakKeyDictionary[type, List[typing.Tuple[str, Callable[[Any], Any]]]]"
 ) = WeakKeyDictionary()
 
+# Per-class ``(min, max)`` element count of the CBOR array. Every init field is one
+# element; trailing fields marked ``optional`` may be left out. Haskell decodes
+# records with an exact size (``decodeRecordNamed``), so anything outside the range
+# is refused instead of being ignored or stored as ``unknown_field<n>``.
+_ARRAY_ARITY_CACHE: "WeakKeyDictionary[type, typing.Tuple[int, int]]" = (
+    WeakKeyDictionary()
+)
+
+
+def _array_arity(cls: type) -> typing.Tuple[int, int]:
+    arity = _ARRAY_ARITY_CACHE.get(cls)
+    if arity is None:
+        init_fields = [f for f in _cached_fields(cls) if f.init]
+        required = sum(1 for f in init_fields if not f.metadata.get("optional"))
+        arity = (required, len(init_fields))
+        try:
+            _ARRAY_ARITY_CACHE[cls] = arity
+        except TypeError:  # pragma: no cover - real classes are weakly referenceable
+            pass
+    return arity
+
 
 def _array_field_plan(
     cls: type,
@@ -1807,11 +1838,18 @@ class ArrayCBORSerializable(CBORSerializable):
             DeserializeException: When the object could not be restored from primitives.
         """
         field_plan = _array_field_plan(cls)
+        low, high = _array_arity(cls)
+        n_values = len(values)
+        if not low <= n_values <= high and decoding_cbor():
+            # On the CBOR decode path the element count must match the record, as
+            # Haskell's ``decodeRecordNamed`` requires. Python callers of
+            # ``from_primitive`` keep the lenient behaviour below.
+            check_arity(cls.__name__, values, low, high)
 
         restored_vals = [handler(v) for (_, handler), v in zip(field_plan, values)]
         obj = cls(*restored_vals)
         n_fields = len(field_plan)
-        for i in range(n_fields, len(values)):
+        for i in range(n_fields, n_values):
             setattr(obj, f"unknown_field{i - n_fields}", values[i])
         return obj
 
@@ -2173,18 +2211,30 @@ class OrderedSet(Generic[T], CBORSerializable):
         ), "OrderedSet should have exactly one type argument"
         # Retrieve the type arguments from the class
         type_arg = type_args[0] if type_args else None
+        # Elements are decoded through the same plan as any other field of that type.
+        # A Union element type (e.g. ``Certificate``) used to be left as raw
+        # primitives, so certificates in a tagged set were never decoded or checked.
+        element_plan = (
+            None
+            if type_arg is None or type_arg is Any
+            else (
+                type_arg.from_primitive
+                if isclass(type_arg) and issubclass(type_arg, CBORSerializable)
+                else _decode_plan(type_arg)
+            )
+        )
 
         if isinstance(value, CBORTag) and value.tag == 258:
             inner = value.value
-            if isclass(type_arg) and issubclass(type_arg, CBORSerializable):
-                inner = [type_arg.from_primitive(v) for v in value.value]
+            if element_plan is not None:
+                inner = [element_plan(v) for v in value.value]
             return cls(inner, use_tag=True)
 
         use_tag = isinstance(value, set)
 
         if isinstance(value, (list, tuple, set)):
-            if isclass(type_arg) and issubclass(type_arg, CBORSerializable):
-                value = [type_arg.from_primitive(v) for v in value]
+            if element_plan is not None:
+                value = [element_plan(v) for v in value]
 
             # If the value is a set, we know it is coming from a CBORTag (#6.258)
             return cls(list(value), use_tag=use_tag)
@@ -2261,7 +2311,9 @@ class CodedSerializable(ArrayCBORSerializable):
     def from_primitive(
         cls: Type[CodedSerializable], values: Union[list, tuple]
     ) -> CodedSerializable:
-        if values[0] != cls._CODE:
-            raise DeserializeException(f"Invalid {cls.__name__} type {values[0]}")
+        if not values or check_tag(cls.__name__, values[0]) != cls._CODE:
+            raise DeserializeException(
+                f"Invalid {cls.__name__} type {values[0] if values else None}"
+            )
         # Cast using Type[CodedSerializable] instead of cls directly
         return cast(Type[CodedSerializable], super()).from_primitive(values[1:])

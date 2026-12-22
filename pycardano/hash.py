@@ -1,5 +1,6 @@
 """All type of hashes in Cardano ledger spec."""
 
+import sys
 from typing import Type, TypeVar, Union
 
 from pycardano._strict import InvalidByteSizeException
@@ -159,9 +160,16 @@ class PoolKeyHash(VerificationKeyHash):
 
 
 class PoolMetadataHash(ConstrainedBytes):
-    """Hash of a stake pool metadata"""
+    """Hash of a stake pool metadata.
 
-    MAX_SIZE = MIN_SIZE = POOL_METADATA_HASH_SIZE
+    Haskell decodes it as a ``ByteArray`` of any length (``pmHash``,
+    cardano-ledger-core ``StakePool.hs``); only the POOL rule limits it to at most
+    32 bytes (``PoolMedataHashTooBig``). A registration with a shorter hash decodes,
+    so the size is not checked here.
+    """
+
+    MIN_SIZE = 0
+    MAX_SIZE = sys.maxsize
 
 
 class VrfKeyHash(ConstrainedBytes):

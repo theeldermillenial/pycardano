@@ -16,6 +16,7 @@ from nacl.encoding import RawEncoder
 from nacl.hash import blake2b
 from typeguard import typechecked
 
+from pycardano._strict import check_arity
 from pycardano.cbor import FrozenDict
 from pycardano.exception import DeserializeException, InvalidArgumentException
 from pycardano.hash import DATUM_HASH_SIZE, SCRIPT_HASH_SIZE, DatumHash, ScriptHash
@@ -1046,6 +1047,8 @@ class Redeemer(ArrayCBORSerializable):
     @classmethod
     @limit_primitive_type(list, tuple)
     def from_primitive(cls: Type[Redeemer], values: list) -> Redeemer:
+        # [tag, index, data, ex_units]
+        check_arity("Redeemer", values, 4)
         if isinstance(values[2], CBORTag) and cls is Redeemer:
             values[2] = RawPlutusData.from_primitive(values[2])
         redeemer = super(Redeemer, cls).from_primitive([values[2], values[3]])
@@ -1063,6 +1066,7 @@ class RedeemerKey(ArrayCBORSerializable):
     @classmethod
     @limit_primitive_type(list, tuple)
     def from_primitive(cls: Type[RedeemerKey], values: list) -> RedeemerKey:
+        check_arity("RedeemerKey", values, 2)
         tag = RedeemerTag.from_primitive(values[0])
         index = values[1]
         return cls(tag, index)
@@ -1085,6 +1089,7 @@ class RedeemerValue(ArrayCBORSerializable):
     @classmethod
     @limit_primitive_type(list, tuple)
     def from_primitive(cls: Type[RedeemerValue], values: list) -> RedeemerValue:
+        check_arity("RedeemerValue", values, 2)
         if isinstance(values[0], CBORTag) and cls is RedeemerValue:
             values[0] = RawPlutusData.from_primitive(values[0])
         return super(RedeemerValue, cls).from_primitive([values[0], values[1]])

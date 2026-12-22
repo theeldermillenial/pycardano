@@ -194,6 +194,22 @@ def test_array_cbor_serializable_unknown_fields():
     assert hasattr(t, "unknown_field0") and t.unknown_field0 == "c"
 
 
+def test_array_cbor_serializable_exact_size_on_cbor_decode():
+    # From CBOR the element count must match the record, as Haskell's
+    # decodeRecordNamed requires; extra or missing elements are refused.
+    @dataclass
+    class Test1(ArrayCBORSerializable):
+        a: str
+        b: str = field(default=None, metadata={"optional": True})
+
+    assert Test1.from_cbor(dumps(["a"])).a == "a"
+    assert Test1.from_cbor(dumps(["a", "b"])).b == "b"
+    with pytest.raises(DeserializeException, match="Size mismatch"):
+        Test1.from_cbor(dumps(["a", "b", "c"]))
+    with pytest.raises(DeserializeException, match="Size mismatch"):
+        Test1.from_cbor(dumps([]))
+
+
 def test_array_cbor_serializable_unknown_key():
     @dataclass
     class Test1(ArrayCBORSerializable):

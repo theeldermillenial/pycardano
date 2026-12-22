@@ -11,9 +11,10 @@ from nacl.encoding import RawEncoder
 from nacl.hash import blake2b
 from pprintpp import pformat
 
+from pycardano._strict import check_arity, check_bytes, check_tag
 from pycardano.address import Address
 from pycardano.certificate import Certificate
-from pycardano.exception import InvalidDataException
+from pycardano.exception import DeserializeException, InvalidDataException
 from pycardano.governance import ProposalProcedure, VotingProcedures
 from pycardano.hash import (
     TRANSACTION_HASH_SIZE,
@@ -370,11 +371,14 @@ class _Script(ArrayCBORSerializable):
     def from_primitive(
         cls: Type[_Script], values: List[Primitive], type_args: Optional[tuple] = None
     ) -> _Script:
-        if values[0] == 0:
+        # script = [0, native_script] / [1..3, plutus_script bytes]
+        check_arity("Script", values, 2)
+        version = check_tag("Script", values[0])
+        if version == 0:
             return cls(NativeScript.from_primitive(values[1]))
-        assert isinstance(values[1], bytes)
-        assert isinstance(values[0], int)
-        return cls(PlutusScript.from_version(values[0], values[1]))
+        if version not in (1, 2, 3):
+            raise DeserializeException(f"Invalid script type {version}")
+        return cls(PlutusScript.from_version(version, check_bytes("Script", values[1])))
 
 
 @dataclass(repr=False)
@@ -403,16 +407,20 @@ class _DatumOption(ArrayCBORSerializable):
         values: List[Primitive],
         type_args: Optional[tuple] = None,
     ) -> _DatumOption:
-        if values[0] == 0:
-            assert isinstance(values[1], bytes)
-            return _DatumOption(DatumHash(values[1]))
-        else:
-            assert isinstance(values[1], CBORTag)
-            v = loads(values[1].value)
+        # datum_option = [0, hash32] / [1, #6.24(bytes .cbor plutus_data)]
+        check_arity("DatumOption", values, 2)
+        kind = check_tag("DatumOption", values[0])
+        if kind == 0:
+            return _DatumOption(DatumHash.from_primitive(values[1]))
+        elif kind == 1:
+            if not (isinstance(values[1], CBORTag) and values[1].tag == 24):
+                raise DeserializeException("Inline datum must be tag 24 bytes")
+            v = loads(check_bytes("Inline datum", values[1].value))
             if isinstance(v, CBORTag):
                 return _DatumOption(RawPlutusData.from_primitive(v))
             else:
                 return _DatumOption(v)
+        raise DeserializeException(f"Invalid datum option type {kind}")
 
 
 @dataclass(repr=False)
@@ -426,8 +434,11 @@ class _ScriptRef(CBORSerializable):
     def from_primitive(
         cls: Type[_ScriptRef], value: List[Primitive], type_args: Optional[tuple] = None
     ) -> _ScriptRef:
-        assert isinstance(value, CBORTag)
-        return cls(_Script.from_primitive(loads(value.value)))
+        if not (isinstance(value, CBORTag) and value.tag == 24):
+            raise DeserializeException("Script reference must be tag 24 bytes")
+        return cls(
+            _Script.from_primitive(loads(check_bytes("Script reference", value.value)))
+        )
 
 
 @dataclass(repr=False)

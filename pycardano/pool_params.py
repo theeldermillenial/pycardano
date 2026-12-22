@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import List, Optional, Type, Union
 
+from pycardano._strict import check_arity, check_bytes, check_tag
 from pycardano.crypto.bech32 import bech32_decode, decode, encode
 from pycardano.exception import DecodingException, DeserializeException
 from pycardano.hash import (
@@ -171,7 +172,12 @@ class SingleHostAddr(ArrayCBORSerializable):
     def from_primitive(
         cls: Type[SingleHostAddr], values: Union[list, tuple]
     ) -> SingleHostAddr:
-        if values[0] == 0:
+        if values and check_tag("SingleHostAddr", values[0]) == 0:
+            check_arity("SingleHostAddr", values, 4)
+            # ``decodeIPv4``/``decodeIPv6``: exactly 4 and 16 bytes when present.
+            for name, ip, size in (("ipv4", values[2], 4), ("ipv6", values[3], 16)):
+                if ip is not None:
+                    check_bytes(f"SingleHostAddr {name}", ip, size)
             return cls(
                 port=values[1],
                 ipv4=values[2],
@@ -196,7 +202,8 @@ class SingleHostName(ArrayCBORSerializable):
     def from_primitive(
         cls: Type[SingleHostName], values: Union[list, tuple]
     ) -> SingleHostName:
-        if values[0] == 1:
+        if values and check_tag("SingleHostName", values[0]) == 1:
+            check_arity("SingleHostName", values, 3)
             return cls(
                 port=values[1],
                 dns_name=values[2],
@@ -219,7 +226,8 @@ class MultiHostName(ArrayCBORSerializable):
     def from_primitive(
         cls: Type[MultiHostName], values: Union[list, tuple]
     ) -> MultiHostName:
-        if values[0] == 2:
+        if values and check_tag("MultiHostName", values[0]) == 2:
+            check_arity("MultiHostName", values, 2)
             return cls(
                 dns_name=values[1],
             )

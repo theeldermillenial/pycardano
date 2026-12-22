@@ -5,6 +5,7 @@ from enum import Enum, unique
 from fractions import Fraction
 from typing import Dict, Optional, Tuple, Type, Union
 
+from pycardano._strict import check_arity, check_tag
 from pycardano.certificate import Anchor, GovernanceCredential, GovernanceKeyType
 from pycardano.crypto.bech32 import bech32_decode, convertbits, encode
 from pycardano.exception import (
@@ -96,7 +97,11 @@ class GovActionId(ArrayCBORSerializable):
     def from_primitive(
         cls: Type[GovActionId], values: Union[list, tuple]
     ) -> GovActionId:
-        return cls(transaction_id=TransactionId(values[0]), gov_action_index=values[1])
+        check_arity("GovActionId", values, 2)
+        return cls(
+            transaction_id=TransactionId.from_primitive(values[0]),
+            gov_action_index=values[1],
+        )
 
     def __hash__(self):
         return hash((self.transaction_id, self.gov_action_index))
@@ -516,8 +521,9 @@ class VotingProcedure(ArrayCBORSerializable):
     def from_primitive(
         cls: Type[VotingProcedure], values: Union[list, tuple]
     ) -> VotingProcedure:
+        check_arity("VotingProcedure", values, 2)
         return cls(
-            vote=Vote(values[0]),
+            vote=Vote(check_tag("Vote", values[0])),
             anchor=Anchor.from_primitive(values[1]) if values[1] is not None else None,
         )
 
@@ -573,12 +579,16 @@ class Voter(ArrayCBORSerializable):
     @classmethod
     @limit_primitive_type(list, tuple)
     def from_primitive(cls: Type[Voter], values: Union[list, tuple]) -> Voter:
-        code = values[0]
+        if not values:
+            raise DeserializeException("Size mismatch when decoding Voter: empty array")
+        code = check_tag("Voter", values[0])
         credential: Union[VerificationKeyHash, ScriptHash]
         if code in (0, 2, 4):
-            credential = VerificationKeyHash(values[1])
+            check_arity("Voter", values, 2)
+            credential = VerificationKeyHash.from_primitive(values[1])
         elif code in (1, 3):
-            credential = ScriptHash(values[1])
+            check_arity("Voter", values, 2)
+            credential = ScriptHash.from_primitive(values[1])
         else:
             raise DeserializeException(f"Invalid Voter type {code}")
 

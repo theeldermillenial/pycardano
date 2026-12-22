@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from enum import Enum, unique
 from typing import Optional, Tuple, Type, Union
 
+from pycardano._strict import check_arity, check_tag
 from pycardano.crypto.bech32 import bech32_decode, convertbits, encode
 from pycardano.exception import (
     DecodingException,
@@ -95,10 +96,13 @@ class StakeCredential(ArrayCBORSerializable):
     def from_primitive(
         cls: Type[StakeCredential], values: Union[list, tuple]
     ) -> StakeCredential:
-        if values[0] == 0:
-            return cls(VerificationKeyHash(values[1]))
-        elif values[0] == 1:
-            return cls(ScriptHash(values[1]))
+        # ``decodeRecordSum "Credential"``: [0, keyhash] or [1, scripthash], exactly.
+        check_arity("Credential", values, 2)
+        code = check_tag("Credential", values[0])
+        if code == 0:
+            return cls(VerificationKeyHash.from_primitive(values[1]))
+        elif code == 1:
+            return cls(ScriptHash.from_primitive(values[1]))
         else:
             raise DeserializeException(f"Invalid StakeCredential type {values[0]}")
 
@@ -312,18 +316,27 @@ class DRep(ArrayCBORSerializable):
     @classmethod
     @limit_primitive_type(list)
     def from_primitive(cls: Type[DRep], values: Union[list, tuple]) -> DRep:
+        if not values:
+            raise DeserializeException("Size mismatch when decoding DRep: empty array")
         try:
-            kind = DRepKind(values[0])
+            kind = DRepKind(check_tag("DRep", values[0]))
         except ValueError as e:
             raise DeserializeException(f"Invalid DRep type {values[0]}") from e
 
+        # ``decodeRecordSum "DRep"``: [0, keyhash], [1, scripthash], [2], [3].
         if kind == DRepKind.VERIFICATION_KEY_HASH:
-            return cls(kind=kind, credential=VerificationKeyHash(values[1]))
+            check_arity("DRep", values, 2)
+            return cls(
+                kind=kind, credential=VerificationKeyHash.from_primitive(values[1])
+            )
         elif kind == DRepKind.SCRIPT_HASH:
-            return cls(kind=kind, credential=ScriptHash(values[1]))
+            check_arity("DRep", values, 2)
+            return cls(kind=kind, credential=ScriptHash.from_primitive(values[1]))
         elif kind == DRepKind.ALWAYS_ABSTAIN:
+            check_arity("DRep", values, 1)
             return cls(kind=kind)
         elif kind == DRepKind.ALWAYS_NO_CONFIDENCE:
+            check_arity("DRep", values, 1)
             return cls(kind=kind)
         else:
             raise DeserializeException(f"Invalid DRep type {values[0]}")
@@ -442,12 +455,16 @@ class PoolRegistration(CodedSerializable):
     def from_primitive(
         cls: Type[PoolRegistration], values: Union[list, tuple]
     ) -> PoolRegistration:
-        if values[0] == 3:
+        if values and check_tag("PoolRegistration", values[0]) == 3:
             if isinstance(values[1], list):
+                check_arity("PoolRegistration", values, 2)
                 return cls(
                     pool_params=PoolParams.from_primitive(values[1]),
                 )
             else:
+                # [3, operator, vrf, pledge, cost, margin, reward account, owners,
+                # relays, metadata]: the pool parameters are inlined, exactly nine.
+                check_arity("PoolRegistration", values, 10)
                 return cls(
                     pool_params=PoolParams.from_primitive(values[1:]),
                 )
@@ -644,6 +661,7 @@ Certificate = Union[
     StakeRegistrationAndDelegationAndVoteDelegation,
     AuthCommitteeHotCertificate,
     ResignCommitteeColdCertificate,
+    RegDRepCert,
     UnregDRepCertificate,
     UpdateDRepCertificate,
 ]
