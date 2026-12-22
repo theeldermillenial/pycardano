@@ -38,6 +38,7 @@ from cbor2 import dumps as _cbor2_dumps
 from cbor2 import undefined
 from frozenlist import FrozenList
 from pprintpp import pformat
+from typeguard import typeguard_ignore
 
 from pycardano._strict import (
     _DECODING_CBOR,
@@ -929,6 +930,7 @@ class CBORSerializable:
             f"'to_shallow_primitive()' is not implemented by {self.__class__}."
         )
 
+    @typeguard_ignore
     def to_primitive(self) -> Primitive:
         """Convert the instance and its elements to CBOR primitives recursively.
 
@@ -939,11 +941,13 @@ class CBORSerializable:
             SerializeException: When the object or its elements could not be converted to
                 CBOR primitive types.
         """
-        # Delegate to a private, *un-annotated* worker. The public method keeps its
-        # ``-> Primitive`` annotation (and the top-level typeguard return check), but the
-        # recursive descent runs through ``_to_primitive`` which has no annotations, so
-        # typeguard does not re-validate the (large) ``Primitive`` Union return type for
-        # every node of the tree. The produced value is byte-for-byte identical.
+        # Delegate to a private, *un-annotated* worker so the recursive descent is not
+        # instrumented. The public method keeps its ``-> Primitive`` annotation for
+        # readers and type checkers, but is excluded from runtime type checking: the
+        # typeguard check of the whole returned tree against the ``Primitive`` Union
+        # cost more than the conversion itself, and it ran on every hash and every
+        # de-duplication of a set element during decode. ``validate`` still checks
+        # field types before encoding. The produced value is byte-for-byte identical.
         return self._to_primitive()
 
     def _to_primitive(self):
@@ -1144,6 +1148,7 @@ class CBORSerializable:
         return self.to_cbor().hex()
 
     @classmethod
+    @typeguard_ignore
     def from_cbor(cls: Type[CBORBase], payload: Union[str, bytes]) -> CBORBase:
         """Restore a CBORSerializable object from a CBOR.
 
@@ -2123,6 +2128,28 @@ def list_hook(
     return lambda vals: [cls.from_primitive(v) for v in vals]
 
 
+# Element decode plans for OrderedSet, keyed by the identity of the element type.
+# ``_decode_plan`` does not cache Union types (Union equality ignores member order),
+# but the element type of a field is one fixed object, so its identity is a safe key.
+# The type is kept in the value so its id cannot be reused while cached.
+_ORDERED_SET_ELEMENT_PLANS: Dict[int, typing.Tuple[Any, Any]] = {}
+
+
+def _ordered_set_element_plan(type_arg: Any) -> Optional[Callable[[Any], Any]]:
+    if type_arg is None or type_arg is Any:
+        return None
+    cached = _ORDERED_SET_ELEMENT_PLANS.get(id(type_arg))
+    if cached is not None and cached[0] is type_arg:
+        return cached[1]
+    plan: Callable[[Any], Any]
+    if isclass(type_arg) and issubclass(type_arg, CBORSerializable):
+        plan = type_arg.from_primitive
+    else:
+        plan = _decode_plan(type_arg)
+    _ORDERED_SET_ELEMENT_PLANS[id(type_arg)] = (type_arg, plan)
+    return plan
+
+
 class OrderedSet(Generic[T], CBORSerializable):
     def __init__(
         self,
@@ -2155,6 +2182,10 @@ class OrderedSet(Generic[T], CBORSerializable):
         except (TypeError, RuntimeError):
             # TypeError: ordinary unhashable value. RuntimeError: cbor2 6.x raises this
             # for a CBORTag whose value is not hashable.
+            # Encode the primitive form directly: the bytes are the same as
+            # ``dumps(item)``, without running ``validate`` on every element of a set.
+            if isinstance(item, CBORSerializable):
+                item = item.to_primitive()
             return (self._CBOR_KEY, dumps(item, default=default_encoder))
         return item
 
@@ -2234,15 +2265,7 @@ class OrderedSet(Generic[T], CBORSerializable):
         # Elements are decoded through the same plan as any other field of that type.
         # A Union element type (e.g. ``Certificate``) used to be left as raw
         # primitives, so certificates in a tagged set were never decoded or checked.
-        element_plan = (
-            None
-            if type_arg is None or type_arg is Any
-            else (
-                type_arg.from_primitive
-                if isclass(type_arg) and issubclass(type_arg, CBORSerializable)
-                else _decode_plan(type_arg)
-            )
-        )
+        element_plan = _ordered_set_element_plan(type_arg)
 
         if isinstance(value, CBORTag) and value.tag == 258:
             inner = value.value
