@@ -10,8 +10,13 @@ from nacl.signing import SigningKey as NACLSigningKey
 from typeguard import TypeCheckError
 
 from pycardano import ParameterChangeAction
+from pycardano._strict import decode_context
 from pycardano.address import Address
-from pycardano.exception import InvalidDataException, InvalidOperationException
+from pycardano.exception import (
+    DeserializeException,
+    InvalidDataException,
+    InvalidOperationException,
+)
 from pycardano.hash import SCRIPT_HASH_SIZE, ScriptHash, TransactionId
 from pycardano.key import PaymentKeyPair, PaymentSigningKey, VerificationKey
 from pycardano.nativescript import ScriptPubkey
@@ -199,6 +204,9 @@ def make_transaction_body():
     output1 = TransactionOutput(addr, 100000000000)
     output2 = TransactionOutput(addr, 799999834103)
     fee = 165897
+    # Empty collateral and required signers: a pre-Conway body. Haskell's Conway
+    # decoder refuses empty fields, so these bodies are decoded at Babbage's protocol
+    # version (7) below.
     tx_body = TransactionBody(
         inputs=[tx_in],
         outputs=[output1, output2],
@@ -207,6 +215,9 @@ def make_transaction_body():
         required_signers=[],
     )
     return tx_body
+
+
+BABBAGE = 7
 
 
 def test_transaction_body():
@@ -218,7 +229,9 @@ def test_transaction_body():
         "0000174876e80082581d60f6532850e1bccee9c72a9113ad98bcc5dbb30d2ac960262444f6e"
         "5f41b000000ba43b4b7f7021a000288090d800e80"
     )
-    check_two_way_cbor(tx_body)
+    check_two_way_cbor(tx_body, protocol_version=BABBAGE)
+    with pytest.raises(DeserializeException, match="Collateral Inputs"):
+        TransactionBody.from_cbor(tx_body.to_cbor())
 
 
 def test_full_tx():
@@ -239,9 +252,9 @@ def test_full_tx():
         "7277656176656a3c6f7074696f6e616c3e6568747470736a3c6f7074696f6e616c3e64697066736a3c7265717569726564"
         "3e646e616d656a3c72657175697265643e667368613235366a3c72657175697265643e64747970656a3c72657175697265643e"
     )
-    tx = Transaction.from_cbor(tx_cbor)
+    tx = Transaction.from_cbor(tx_cbor, protocol_version=BABBAGE)
     tx.__repr__()
-    check_two_way_cbor(tx)
+    check_two_way_cbor(tx, protocol_version=BABBAGE)
 
 
 def test_transaction():
@@ -261,7 +274,7 @@ def test_transaction():
     )
     vk_witness = [VerificationKeyWitness(vk, signature)]
     signed_tx = Transaction(tx_body, TransactionWitnessSet(vkey_witnesses=vk_witness))
-    check_two_way_cbor(signed_tx)
+    check_two_way_cbor(signed_tx, protocol_version=BABBAGE)
     expected_tx_id = TransactionId.from_primitive(
         "4b5b9ed087b596150f8c95f14de821ab066ddb74f00919228acf33b85d9ca6ca"
     )
@@ -287,13 +300,14 @@ def test_transaction_save_load():
         "7277656176656a3c6f7074696f6e616c3e6568747470736a3c6f7074696f6e616c3e64697066736a3c7265717569726564"
         "3e646e616d656a3c72657175697265643e667368613235366a3c72657175697265643e64747970656a3c72657175697265643e"
     )
-    tx = Transaction.from_cbor(tx_cbor)
+    tx = Transaction.from_cbor(tx_cbor, protocol_version=BABBAGE)
 
     with tempfile.NamedTemporaryFile(delete=False) as f:
         tmp_path = f.name
     try:
         tx.save(tmp_path)
-        loaded_tx = Transaction.load(tmp_path)
+        with decode_context(BABBAGE):
+            loaded_tx = Transaction.load(tmp_path)
         assert tx == loaded_tx
     finally:
         os.unlink(tmp_path)
@@ -495,7 +509,7 @@ def test_datum_witness():
         tx_body,
         TransactionWitnessSet(vkey_witnesses=None, plutus_data=[TestDatum(1, b"test")]),
     )
-    restored_tx = Transaction.from_cbor(signed_tx.to_cbor())
+    restored_tx = Transaction.from_cbor(signed_tx.to_cbor(), protocol_version=BABBAGE)
 
     assert signed_tx.to_cbor_hex() == restored_tx.to_cbor_hex()
 
@@ -822,3 +836,81 @@ def test_decode_byron_transaction():
     assert tx.id == TransactionId.from_primitive(
         "52e274237caceb4e0916587d2b4ba19d89fb40e8e85338f9bb4f75fcec1256a2"
     )
+
+
+# --- integer domains (vibe-node pycardano audit, fix #6) ---------------------------
+
+
+def _txin_cbor(index_cbor: bytes) -> bytes:
+    return b"\x82\x58\x20" + bytes(32) + index_cbor
+
+
+@pytest.mark.parametrize(
+    "index_cbor",
+    [
+        b"\x1a\x00\x01\x00\x00",  # 65536 > Word16
+        b"\x20",  # -1
+        b"\xf5",  # true
+        b"\xc2\x41\x00",  # 0 as a tag-2 bignum
+    ],
+)
+def test_txin_index_is_a_word16_on_cbor_decode(index_cbor):
+    with pytest.raises(DeserializeException):
+        TransactionInput.from_cbor(_txin_cbor(index_cbor))
+
+
+def test_txin_index_accepts_word16_range():
+    assert TransactionInput.from_cbor(_txin_cbor(b"\x19\xff\xff")).index == 65535
+    # A non-minimal encoding is not a bignum: Haskell accepts it.
+    assert TransactionInput.from_cbor(_txin_cbor(b"\x19\x00\x00")).index == 0
+
+
+@pytest.mark.parametrize(
+    "coin_cbor",
+    [
+        b"\x24",  # -5
+        b"\xc2\x49\x01" + bytes(8),  # 2^64
+        b"\xc2\x43\x1e\x84\x80",  # 2000000 as a bignum
+    ],
+)
+def test_output_coin_is_a_word64_on_cbor_decode(coin_cbor):
+    raw = b"\x82\x58\x1d\x61" + b"\xab" * 28 + coin_cbor
+    with pytest.raises(DeserializeException):
+        TransactionOutput.from_cbor(raw)
+
+
+def test_value_python_arithmetic_may_go_negative():
+    # Outside the CBOR decode path, from_primitive still builds the intermediate
+    # values pycardano's arithmetic uses.
+    assert Value.from_primitive([-10, {}]).coin == -10
+
+
+def test_bignum_still_decodes_in_plutus_data():
+    from pycardano.plutus import RawPlutusData
+
+    raw = b"\xd8\x79\x9f\xc2\x49\x01" + bytes(8) + b"\xc2\x41\x05\xff"
+    data = RawPlutusData.from_cbor(raw)
+    assert data.data.value == [1 << 64, 5]
+
+
+def _body_with_update() -> bytes:
+    # {0: [[txid, 0]], 1: [[addr, 2000000]], 2: 200000, 6: [{genesis: {0: 44}}, 0]}
+    return (
+        bytes.fromhex("a40081825820")
+        + bytes(range(32))
+        + bytes.fromhex("0001818258 1d61".replace(" ", ""))
+        + bytes([0xAB]) * 28
+        + bytes.fromhex("1a001e8480021a00030d40068 2a1581c".replace(" ", ""))
+        + bytes(28)
+        + bytes.fromhex("a100182c00")
+    )
+
+
+def test_update_field_is_not_a_conway_field():
+    # Conway's body has no key 6 (``invalidField``, cardano-ledger-conway
+    # ``TxBody.hs``); Shelley to Babbage have the update there.
+    with pytest.raises(DeserializeException, match="not a valid key: 6"):
+        TransactionBody.from_cbor(_body_with_update(), protocol_version=9)
+    body = TransactionBody.from_cbor(_body_with_update(), protocol_version=7)
+    assert body.update is not None
+    assert body.to_cbor() == _body_with_update()

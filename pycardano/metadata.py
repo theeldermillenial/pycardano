@@ -7,6 +7,7 @@ from cbor2 import CBORTag
 from nacl.encoding import RawEncoder
 from nacl.hash import blake2b
 
+from pycardano._strict import decoding_protocol_version
 from pycardano.exception import DeserializeException, InvalidArgumentException
 from pycardano.hash import AUXILIARY_DATA_HASH_SIZE, AuxiliaryDataHash
 from pycardano.nativescript import NativeScript
@@ -14,14 +15,112 @@ from pycardano.plutus import PlutusV1Script, PlutusV2Script, PlutusV3Script
 from pycardano.serialization import (
     ArrayCBORSerializable,
     CBORSerializable,
+    CBORSpans,
     DictCBORSerializable,
     MapCBORSerializable,
     Primitive,
+    _cbor_head,
     limit_primitive_type,
     list_hook,
 )
 
-__all__ = ["Metadata", "ShelleyMarryMetadata", "AlonzoMetadata", "AuxiliaryData"]
+__all__ = [
+    "Metadata",
+    "ShelleyMarryMetadata",
+    "AlonzoMetadata",
+    "AuxiliaryData",
+    "check_metadata",
+]
+
+
+# --- Validity of metadata on the wire -----------------------------------------------
+#
+# Haskell decodes a metadatum with ``decodeMetadatum`` (cardano-ledger-core
+# ``Metadata.hs:154-218``), and the metadata as a ``Map Word64 Metadatum``
+# (``decodeMap`` of ``decodeWord64`` labels). It accepts less than CBOR does, so these
+# checks run over the original bytes of metadata decoded from CBOR:
+#
+# * integers only as major types 0 and 1 (``TypeUInt`` to ``TypeNInt64``): a bignum
+#   is refused even when its value would fit ("Unsupported token type TypeInteger");
+# * byte and text strings, definite or indefinite, of at most 64 bytes in all from
+#   protocol version 3 on (``checkSizes = dv > natVersion @2``);
+# * lists and maps of metadata, definite or indefinite, keys repeated or not;
+# * nothing else: no tag, no simple value, no float;
+# * labels are ``Word64``: an unsigned integer of major type 0.
+
+
+def _metadata_error(offset: int, message: str) -> DeserializeException:
+    return DeserializeException(f"Invalid metadata at byte {offset}: {message}")
+
+
+def _check_metadatum(data: bytes, offset: int, check_sizes: bool) -> int:
+    major, argument, after = _cbor_head(data, offset)
+    if major in (0, 1):
+        return after
+    if major in (2, 3):
+        if argument is not None:
+            size, end = argument, after + argument
+        else:
+            size, end = 0, after
+            while data[end] != 0xFF:
+                _, length, chunk = _cbor_head(data, end)
+                size += length  # type: ignore[operator]
+                end = chunk + length  # type: ignore[operator]
+            end += 1
+        if check_sizes and size > 64:
+            kind = "bytes" if major == 2 else "text"
+            raise _metadata_error(
+                offset, f"{kind} .size (0..64): {kind} exceeds 64 bytes"
+            )
+        return end
+    if major in (4, 5):
+        per_entry = 1 if major == 4 else 2
+        if argument is None:
+            while data[after] != 0xFF:
+                after = _check_metadatum(data, after, check_sizes)
+            return after + 1
+        for _ in range(argument * per_entry):
+            after = _check_metadatum(data, after, check_sizes)
+        return after
+    kind = "a tag" if major == 6 else "a simple value or float"
+    raise _metadata_error(offset, f"Unsupported token type: {kind}")
+
+
+def check_metadata(data: bytes, start: int, protocol_version: int) -> int:
+    """Refuse the metadata map at ``data[start:]`` unless Haskell decodes it at
+    ``protocol_version`` (``Word64`` labels, ``decodeMetadatum`` values). The bytes
+    must be well-formed CBOR (decoded once already). Returns where the map ends.
+
+    Raises:
+        DeserializeException: When Haskell would refuse the metadata.
+    """
+    check_sizes = protocol_version > 2
+    major, count, offset = _cbor_head(data, start)
+    if major != 5:
+        raise _metadata_error(start, "expected a map")
+    n = 0
+    while (count is None and data[offset] != 0xFF) or (count is not None and n < count):
+        if data[offset] >> 5 != 0:
+            raise _metadata_error(offset, "label: expected word")
+        offset = _check_metadatum(data, _cbor_head(data, offset)[2], check_sizes)
+        n += 1
+    return offset + 1 if count is None else offset
+
+
+def _check_auxiliary_data(data: bytes, start: int, protocol_version: int) -> None:
+    """The metadata in auxiliary data of any era: a metadata map (Shelley),
+    ``[metadata, scripts]`` (Allegra) or ``259({0: metadata, ...})`` (Alonzo)."""
+    major = data[start] >> 5
+    if major == 5:
+        check_metadata(data, start, protocol_version)
+        return
+    spans = CBORSpans(data)
+    if major == 4:
+        check_metadata(data, spans.items(start)[0][0], protocol_version)
+        return
+    for key, value_start, _ in spans.entries(start):
+        if key == 0:
+            check_metadata(data, value_start, protocol_version)
 
 
 class Metadata(DictCBORSerializable):
@@ -68,6 +167,12 @@ class Metadata(DictCBORSerializable):
         super().__init__(*args, **kwargs)
         self._validate()
 
+    def _attach_cbor_memo(
+        self, data: bytes, start: int, end: int, spans: Optional[CBORSpans] = None
+    ) -> None:
+        check_metadata(data, start, decoding_protocol_version())
+        super()._attach_cbor_memo(data, start, end, spans)
+
 
 @dataclass
 class ShelleyMarryMetadata(ArrayCBORSerializable):
@@ -75,6 +180,12 @@ class ShelleyMarryMetadata(ArrayCBORSerializable):
     native_scripts: Optional[List[NativeScript]] = field(
         default=None, metadata={"object_hook": list_hook(NativeScript)}
     )
+
+    def _attach_cbor_memo(
+        self, data: bytes, start: int, end: int, spans: Optional[CBORSpans] = None
+    ) -> None:
+        _check_auxiliary_data(data, start, decoding_protocol_version())
+        super()._attach_cbor_memo(data, start, end, spans)
 
 
 @dataclass
@@ -101,6 +212,12 @@ class AlonzoMetadata(MapCBORSerializable):
     def to_primitive(self) -> Primitive:
         return CBORTag(AlonzoMetadata.TAG, super(AlonzoMetadata, self).to_primitive())
 
+    def _attach_cbor_memo(
+        self, data: bytes, start: int, end: int, spans: Optional[CBORSpans] = None
+    ) -> None:
+        _check_auxiliary_data(data, start, decoding_protocol_version())
+        super()._attach_cbor_memo(data, start, end, spans)
+
     @classmethod
     @limit_primitive_type(CBORTag)
     def from_primitive(cls: Type[AlonzoMetadata], value: CBORTag) -> AlonzoMetadata:
@@ -117,10 +234,25 @@ class AlonzoMetadata(MapCBORSerializable):
 
 @dataclass
 class AuxiliaryData(CBORSerializable):
+    """Auxiliary data of a transaction.
+
+    Decoded auxiliary data keeps its original bytes (``AlonzoTxAuxData`` is
+    ``MemoBytes``, cardano-ledger-alonzo ``TxAuxData.hs:329``), and its hash is taken
+    over them (``hashTxAuxData``, cardano-ledger-core ``Core.hs:506-507``).
+    """
+
+    _MEMOIZE: ClassVar[bool] = True
+
     data: Union[Metadata, ShelleyMarryMetadata, AlonzoMetadata]
 
     def to_primitive(self) -> Primitive:
         return self.data.to_primitive()
+
+    def _attach_cbor_memo(
+        self, data: bytes, start: int, end: int, spans: Optional[CBORSpans] = None
+    ) -> None:
+        _check_auxiliary_data(data, start, decoding_protocol_version())
+        super()._attach_cbor_memo(data, start, end, spans)
 
     @classmethod
     def from_primitive(

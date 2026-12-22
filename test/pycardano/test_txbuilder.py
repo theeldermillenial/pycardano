@@ -174,7 +174,7 @@ def test_tx_builder_with_potential_inputs(chain_context):
 
     for i in range(20):
         utxo = copy.deepcopy(utxos[0])
-        utxo.input.index = i + 100
+        utxo.input = TransactionInput(utxo.input.transaction_id, i + 100)
         tx_builder.potential_inputs.append(utxo)
 
     assert len(tx_builder.potential_inputs) > 1
@@ -1639,7 +1639,7 @@ def test_tx_builder_stake_pool_registration(chain_context, pool_params):
                 100000000,
                 340000000,
                 Fraction(1, 50),
-                b"11111111111111111111111111111",
+                b"\xe11111111111111111111111111111",
                 [b"1111111111111111111111111111"],
                 [
                     [

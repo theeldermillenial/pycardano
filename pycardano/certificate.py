@@ -4,6 +4,14 @@ from dataclasses import dataclass, field
 from enum import Enum, unique
 from typing import Optional, Tuple, Type, Union
 
+from pycardano._strict import (
+    check_arity,
+    check_tag,
+    decoding_cbor,
+    url,
+    word64,
+    word_hook,
+)
 from pycardano.crypto.bech32 import bech32_decode, convertbits, encode
 from pycardano.exception import (
     DecodingException,
@@ -57,6 +65,15 @@ from pycardano.pool_params import PoolParams
 unit_interval = Tuple[int, int]
 
 
+def _decode_anchor_url(value):
+    url(value, "Anchor url")
+    if not isinstance(value, str):
+        raise DeserializeException(
+            f"Anchor url: expected a text string, got {type(value).__name__}"
+        )
+    return value
+
+
 @dataclass(repr=False)
 class Anchor(ArrayCBORSerializable):
     """Represents an anchor in the Cardano blockchain that contains a URL and associated data hash.
@@ -64,8 +81,10 @@ class Anchor(ArrayCBORSerializable):
     Anchors are used to provide additional metadata or reference external resources in certificates.
     """
 
-    url: str
-    """The URL pointing to the anchor's resource location"""
+    url: str = field(metadata={"object_hook": _decode_anchor_url})
+    """The URL pointing to the anchor's resource location. On the CBOR decode path
+    it is a ``Url``: text of at most 128 bytes, 64 before protocol version 9
+    (cardano-ledger-core ``BaseTypes.hs:679-686,1003-1012``)."""
 
     data_hash: AnchorDataHash
     """The hash of the data associated with this anchor"""
@@ -95,15 +114,48 @@ class StakeCredential(ArrayCBORSerializable):
     def from_primitive(
         cls: Type[StakeCredential], values: Union[list, tuple]
     ) -> StakeCredential:
-        if values[0] == 0:
-            return cls(VerificationKeyHash(values[1]))
-        elif values[0] == 1:
-            return cls(ScriptHash(values[1]))
+        # ``decodeRecordSum "Credential"``: [0, keyhash] or [1, scripthash], exactly.
+        check_arity("Credential", values, 2)
+        code = check_tag("Credential", values[0])
+        if code == 0:
+            return cls(VerificationKeyHash.from_primitive(values[1]))
+        elif code == 1:
+            return cls(ScriptHash.from_primitive(values[1]))
         else:
             raise DeserializeException(f"Invalid StakeCredential type {values[0]}")
 
     def __hash__(self):
-        return hash(self.to_cbor())
+        return hash((self._CODE, self.credential.payload))
+
+    def _haskell_ord_key(self):
+        # ``data Credential = ScriptHashObj .. | KeyHashObj ..`` deriving Ord
+        # (cardano-ledger-core Credential.hs): every script credential sorts before
+        # every key credential, then by hash bytes. Map and set encodings follow
+        # this order.
+        return (
+            0 if isinstance(self.credential, ScriptHash) else 1,
+            self.credential.payload,
+        )
+
+    def __lt__(self, other):
+        if not isinstance(other, StakeCredential):
+            return NotImplemented
+        return self._haskell_ord_key() < other._haskell_ord_key()
+
+    def __le__(self, other):
+        if not isinstance(other, StakeCredential):
+            return NotImplemented
+        return self._haskell_ord_key() <= other._haskell_ord_key()
+
+    def __gt__(self, other):
+        if not isinstance(other, StakeCredential):
+            return NotImplemented
+        return self._haskell_ord_key() > other._haskell_ord_key()
+
+    def __ge__(self, other):
+        if not isinstance(other, StakeCredential):
+            return NotImplemented
+        return self._haskell_ord_key() >= other._haskell_ord_key()
 
 
 class IdFormat(Enum):
@@ -151,6 +203,10 @@ class GovernanceCredential(StakeCredential):
 
     id_format: IdFormat = field(default=IdFormat.CIP129, compare=False)
     """Id format."""
+
+    # The dataclass decorator would otherwise set ``__hash__`` to None (it generates
+    # ``__eq__``), which made committee credentials unusable as dict keys.
+    __hash__ = StakeCredential.__hash__
 
     def __repr__(self):
         return f"{self.encode()}"
@@ -263,6 +319,8 @@ class DRepCredential(GovernanceCredential):
 
     governance_key_type: GovernanceKeyType = GovernanceKeyType.DREP
 
+    __hash__ = StakeCredential.__hash__
+
 
 @unique
 class DRepKind(Enum):
@@ -301,6 +359,40 @@ class DRep(ArrayCBORSerializable):
     def __repr__(self):
         return f"{self.encode()}"
 
+    def __hash__(self):
+        return hash(
+            (self.kind, None if self.credential is None else self.credential.payload)
+        )
+
+    def _haskell_ord_key(self):
+        # ``data DRep = DRepKeyHash | DRepScriptHash | DRepAlwaysAbstain |
+        # DRepAlwaysNoConfidence`` deriving Ord (cardano-ledger-core DRep.hs). The
+        # DRepKind values are in that constructor order.
+        return (
+            self.kind.value,
+            b"" if self.credential is None else self.credential.payload,
+        )
+
+    def __lt__(self, other):
+        if not isinstance(other, DRep):
+            return NotImplemented
+        return self._haskell_ord_key() < other._haskell_ord_key()
+
+    def __le__(self, other):
+        if not isinstance(other, DRep):
+            return NotImplemented
+        return self._haskell_ord_key() <= other._haskell_ord_key()
+
+    def __gt__(self, other):
+        if not isinstance(other, DRep):
+            return NotImplemented
+        return self._haskell_ord_key() > other._haskell_ord_key()
+
+    def __ge__(self, other):
+        if not isinstance(other, DRep):
+            return NotImplemented
+        return self._haskell_ord_key() >= other._haskell_ord_key()
+
     def __bytes__(self):
         if self.credential is not None:
             drep_credential = DRepCredential(
@@ -312,18 +404,27 @@ class DRep(ArrayCBORSerializable):
     @classmethod
     @limit_primitive_type(list)
     def from_primitive(cls: Type[DRep], values: Union[list, tuple]) -> DRep:
+        if not values:
+            raise DeserializeException("Size mismatch when decoding DRep: empty array")
         try:
-            kind = DRepKind(values[0])
+            kind = DRepKind(check_tag("DRep", values[0]))
         except ValueError as e:
             raise DeserializeException(f"Invalid DRep type {values[0]}") from e
 
+        # ``decodeRecordSum "DRep"``: [0, keyhash], [1, scripthash], [2], [3].
         if kind == DRepKind.VERIFICATION_KEY_HASH:
-            return cls(kind=kind, credential=VerificationKeyHash(values[1]))
+            check_arity("DRep", values, 2)
+            return cls(
+                kind=kind, credential=VerificationKeyHash.from_primitive(values[1])
+            )
         elif kind == DRepKind.SCRIPT_HASH:
-            return cls(kind=kind, credential=ScriptHash(values[1]))
+            check_arity("DRep", values, 2)
+            return cls(kind=kind, credential=ScriptHash.from_primitive(values[1]))
         elif kind == DRepKind.ALWAYS_ABSTAIN:
+            check_arity("DRep", values, 1)
             return cls(kind=kind)
         elif kind == DRepKind.ALWAYS_NO_CONFIDENCE:
+            check_arity("DRep", values, 1)
             return cls(kind=kind)
         else:
             raise DeserializeException(f"Invalid DRep type {values[0]}")
@@ -442,12 +543,22 @@ class PoolRegistration(CodedSerializable):
     def from_primitive(
         cls: Type[PoolRegistration], values: Union[list, tuple]
     ) -> PoolRegistration:
-        if values[0] == 3:
+        if values and check_tag("PoolRegistration", values[0]) == 3:
             if isinstance(values[1], list):
+                # A nested ``[3, [params]]`` is a pycardano convenience; Haskell's
+                # pool certificate is flat (``decodePoolCert``), so CBOR refuses it.
+                if decoding_cbor():
+                    raise DeserializeException(
+                        "PoolRegistration: the pool parameters must be inlined"
+                    )
+                check_arity("PoolRegistration", values, 2)
                 return cls(
                     pool_params=PoolParams.from_primitive(values[1]),
                 )
             else:
+                # [3, operator, vrf, pledge, cost, margin, reward account, owners,
+                # relays, metadata]: the pool parameters are inlined, exactly nine.
+                check_arity("PoolRegistration", values, 10)
                 return cls(
                     pool_params=PoolParams.from_primitive(values[1:]),
                 )
@@ -463,7 +574,7 @@ class PoolRetirement(CodedSerializable):
     pool_keyhash: PoolKeyHash
     """The hash of the pool's key that is being retired"""
 
-    epoch: int
+    epoch: int = field(metadata={"object_hook": word_hook(word64, "EpochNo")})
     """The epoch number when the pool will retire"""
 
 
@@ -475,7 +586,7 @@ class StakeRegistrationConway(CodedSerializable):
     stake_credential: StakeCredential
     """The stake credential being registered"""
 
-    coin: int
+    coin: int = field(metadata={"object_hook": word_hook(word64, "Coin")})
     """The amount of coins associated with this registration"""
 
 
@@ -487,7 +598,7 @@ class StakeDeregistrationConway(CodedSerializable):
     stake_credential: StakeCredential
     """The stake credential being deregistered"""
 
-    coin: int
+    coin: int = field(metadata={"object_hook": word_hook(word64, "Coin")})
     """The amount of coins associated with this deregistration"""
 
 
@@ -529,7 +640,7 @@ class StakeRegistrationAndDelegation(CodedSerializable):
     pool_keyhash: PoolKeyHash
     """The hash of the pool's key receiving the delegation"""
 
-    coin: int
+    coin: int = field(metadata={"object_hook": word_hook(word64, "Coin")})
     """The amount of coins associated with this registration"""
 
 
@@ -544,7 +655,7 @@ class StakeRegistrationAndVoteDelegation(CodedSerializable):
     drep: DRep
     """The DRep receiving the voting power delegation"""
 
-    coin: int
+    coin: int = field(metadata={"object_hook": word_hook(word64, "Coin")})
     """The amount of coins associated with this registration"""
 
 
@@ -562,7 +673,7 @@ class StakeRegistrationAndDelegationAndVoteDelegation(CodedSerializable):
     drep: DRep
     """The DRep receiving the voting power delegation"""
 
-    coin: int
+    coin: int = field(metadata={"object_hook": word_hook(word64, "Coin")})
     """The amount of coins associated with this registration"""
 
 
@@ -598,7 +709,7 @@ class RegDRepCert(CodedSerializable):
     drep_credential: DRepCredential
     """The credential of the DRep being registered"""
 
-    coin: int
+    coin: int = field(metadata={"object_hook": word_hook(word64, "Coin")})
     """The amount of coins associated with this registration"""
 
     anchor: Optional[Anchor] = field(default=None)
@@ -613,7 +724,7 @@ class UnregDRepCertificate(CodedSerializable):
     drep_credential: DRepCredential
     """The credential of the DRep being unregistered"""
 
-    coin: int
+    coin: int = field(metadata={"object_hook": word_hook(word64, "Coin")})
     """The amount of coins associated with this unregistration"""
 
 
@@ -644,6 +755,7 @@ Certificate = Union[
     StakeRegistrationAndDelegationAndVoteDelegation,
     AuthCommitteeHotCertificate,
     ResignCommitteeColdCertificate,
+    RegDRepCert,
     UnregDRepCertificate,
     UpdateDRepCertificate,
 ]

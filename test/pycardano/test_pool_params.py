@@ -9,6 +9,7 @@ from pycardano import (
     VRF_KEY_HASH_SIZE,
     PoolMetadataHash,
 )
+from pycardano.exception import DeserializeException
 from pycardano.hash import (
     REWARD_ACCOUNT_HASH_SIZE,
     PoolKeyHash,
@@ -436,3 +437,84 @@ def test_pool_operator_from_primitive_errors(invalid_input, expected_exception):
     # Act & Assert
     with pytest.raises(expected_exception):
         PoolOperator.from_primitive(invalid_input)
+
+
+# --- Strict decoding on the CBOR path (audit fix 10) -------------------------------
+
+
+def _pool_params(
+    margin="d81e820102",
+    reward="581de1" + "ab" * 28,
+    owners="d9010281581c" + "ab" * 28,
+    relays="80",
+    meta="f6",
+):
+    return (
+        "89"
+        + "581c"
+        + "ab" * 28
+        + "5820"
+        + "cd" * 32
+        + "00"
+        + "1a1443fd00"
+        + margin
+        + reward
+        + owners
+        + relays
+        + meta
+    )
+
+
+@pytest.mark.parametrize(
+    "fields, valid",
+    [
+        ({}, True),
+        ({"margin": "d81e820101"}, True),
+        ({"margin": "d81e820204"}, True),  # not reduced on the wire
+        ({"margin": "d81e822021"}, True),  # -1/-2 == 1/2
+        ({"margin": "d81e820302"}, False),
+        ({"margin": "d81e822002"}, False),
+        ({"margin": "820102"}, False),  # untagged
+        ({"reward": "581d61" + "ab" * 28}, False),  # enterprise header
+        ({"reward": "581ce1" + "ab" * 27}, False),
+        ({"owners": "d9010282581c" + "ab" * 28 + "581c" + "ab" * 28}, False),
+        ({"relays": "f6"}, False),
+        ({"relays": "d9010281820261" + "61"}, False),
+        ({"relays": "81820278" + "80" + "61" * 128}, True),
+        ({"relays": "81820278" + "81" + "61" * 129}, False),
+        ({"relays": "81830101f6"}, False),  # SingleHostName without a name
+        ({"meta": "82" + "7880" + "61" * 128 + "5820" + "00" * 32}, True),
+        ({"meta": "82" + "7881" + "61" * 129 + "5820" + "00" * 32}, False),
+        ({"meta": "82" + "6161" + "5821" + "00" * 33}, True),  # any hash length
+    ],
+)
+def test_pool_params_decode_like_haskell(fields, valid):
+    cbor = _pool_params(**fields)
+    if valid:
+        params = PoolParams.from_cbor(cbor)
+        if "margin" not in fields:
+            assert params.to_cbor_hex() == cbor
+        else:
+            # Like Haskell's ``n % d``, the margin is kept reduced; pool parameters
+            # are not memoized in Haskell either, the transaction body is.
+            assert params.margin == Fraction(1, 2) or params.margin == 1
+    else:
+        with pytest.raises(DeserializeException):
+            PoolParams.from_cbor(cbor)
+
+
+def test_pool_params_are_nine_fields_on_the_cbor_path():
+    with pytest.raises(DeserializeException):
+        PoolParams.from_cbor("8a" + _pool_params()[2:] + "6170")
+
+
+def test_url_and_dns_name_are_64_bytes_before_version_9():
+    from pycardano._strict import decode_context
+
+    with decode_context(7):
+        PoolMetadata.from_primitive(["a" * 64, b"\x00" * 32])
+        MultiHostName.from_primitive([2, "a" * 64])
+        with pytest.raises(DeserializeException):
+            PoolMetadata.from_primitive(["a" * 65, b"\x00" * 32])
+        with pytest.raises(DeserializeException):
+            MultiHostName.from_primitive([2, "a" * 65])

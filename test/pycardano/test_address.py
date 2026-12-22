@@ -229,3 +229,101 @@ def test_save_load_address():
         assert address == loaded_address
     finally:
         os.unlink(tmp_path)
+
+
+# --- bytes only where the CDDL says bytes (vibe-node pycardano audit, fix #5) ------
+
+
+def test_address_text_refused_from_cbor_but_accepted_from_python():
+    from pycardano.exception import DeserializeException
+    from pycardano.hash import TransactionId
+    from pycardano.serialization import dumps
+    from pycardano.transaction import TransactionInput
+
+    addr = Address.from_primitive(bytes([0x61]) + b"\xab" * 28)
+    text = addr.encode()
+    # The Python convenience stays: bech32 and hex strings build the objects.
+    assert Address.from_primitive(text) == addr
+    assert TransactionId.from_primitive("00" * 32).payload == bytes(32)
+    assert TransactionInput.from_primitive(["00" * 32, 0]).index == 0
+    # From CBOR, a text string where the CDDL says bytes is refused, as Haskell
+    # refuses it ("expected bytes").
+    with pytest.raises(DeserializeException):
+        Address.from_cbor(dumps(text))
+    with pytest.raises(DeserializeException):
+        TransactionId.from_cbor(dumps("00" * 32))
+    with pytest.raises(DeserializeException):
+        TransactionInput.from_cbor(dumps(["00" * 32, 0]))
+
+
+# --- Strict decoding on the CBOR path (``fromCborBothAddr``, audit fix 9) ----------
+
+_PKH = bytes([0xAB]) * 28
+
+
+def _decode_at(raw: bytes, version: int) -> Address:
+    from pycardano._strict import decode_context
+
+    with decode_context(version):
+        return Address.from_primitive(raw)
+
+
+def _pointer(tail: bytes) -> bytes:
+    return bytes([0x41]) + _PKH + tail
+
+
+@pytest.mark.parametrize(
+    "tail, at_10, at_7",
+    [
+        # (pointer bytes, PointerAddress decoded at version 10, ... at version 7)
+        (b"\x01\x02\x03", (1, 2, 3), (1, 2, 3)),
+        (b"\x8f\xff\xff\xff\x7f\x01\x01", ((1 << 32) - 1, 1, 1), ((1 << 32) - 1, 1, 1)),
+        # Slot 2^32: too wide for a Word32 from version 9; normalized to 0 0 0 before.
+        (b"\x90\x80\x80\x80\x00\x01\x01", None, (0, 0, 0)),
+        (b"\x01\x84\x80\x00\x01", None, (0, 0, 0)),
+        # A leading zero group is accepted (the encoding is not checked for minimality).
+        (b"\x80\x01\x01\x01", (1, 1, 1), (1, 1, 1)),
+        (b"\x80\x80\x80\x80\x80\x01\x01\x01", None, (1, 1, 1)),
+        (b"\x01\x01", None, None),
+        (b"\x01\x01\x01\x00", None, None),
+        (b"\x01\x01\x01\x81", None, None),
+    ],
+)
+def test_pointer_address_decoding_follows_the_protocol_version(tail, at_10, at_7):
+    for version, expected in ((10, at_10), (7, at_7)):
+        if expected is None:
+            with pytest.raises(DeserializeException):
+                _decode_at(_pointer(tail), version)
+        else:
+            pointer = _decode_at(_pointer(tail), version).staking_part
+            assert (pointer.slot, pointer.tx_index, pointer.cert_index) == expected
+
+
+def test_pointer_address_word64_wraps_before_version_9():
+    # ``decodeVariableLengthWord64`` accumulates in a Word64, so 2^70 wraps to 0
+    # before normalization.
+    tail = PointerAddress(1 << 70, 1, 1).encode()
+    pointer = _decode_at(_pointer(tail), 7).staking_part
+    assert (pointer.slot, pointer.tx_index, pointer.cert_index) == (0, 1, 1)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        bytes([0xE1]) + _PKH,  # a reward address is not an output address
+        bytes([0x62]) + _PKH,  # network bits other than 0 and 1
+        bytes([0x01]) + _PKH + _PKH[:27],  # short stake credential
+        bytes([0x61]) + _PKH + b"\x00",  # left over byte
+        b"",
+    ],
+)
+def test_shelley_address_header_and_length_are_strict(raw):
+    with pytest.raises(DeserializeException):
+        _decode_at(raw, 10)
+
+
+def test_trailing_bytes_are_ignored_before_version_7():
+    # ``fromCborBackwardsBothAddr``: the bytes after the address are dropped.
+    assert _decode_at(bytes([0x61]) + _PKH + b"\x00", 6) == Address(
+        VerificationKeyHash(_PKH), network=Network.MAINNET
+    )

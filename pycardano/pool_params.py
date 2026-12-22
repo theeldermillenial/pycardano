@@ -7,8 +7,22 @@ from __future__ import annotations
 import socket
 from dataclasses import dataclass, field
 from fractions import Fraction
-from typing import List, Optional, Type, Union
+from typing import Any, List, Optional, Type, Union
 
+from pycardano._strict import (
+    check_arity,
+    check_bytes,
+    check_tag,
+    decoding_cbor,
+    dns_name,
+    optional_word_hook,
+    reward_account,
+    unit_interval,
+    url,
+    word16,
+    word64,
+    word_hook,
+)
 from pycardano.crypto.bech32 import bech32_decode, decode, encode
 from pycardano.exception import DecodingException, DeserializeException
 from pycardano.hash import (
@@ -19,10 +33,14 @@ from pycardano.hash import (
     VrfKeyHash,
 )
 from pycardano.serialization import (
+    SET,
     ArrayCBORSerializable,
     CBORSerializable,
+    IndefiniteList,
     OrderedSet,
+    _lazy_field_handler,
     limit_primitive_type,
+    set_field_hook,
 )
 
 __all__ = [
@@ -68,6 +86,10 @@ class PoolId(CBORSerializable):
     @limit_primitive_type(str)
     def from_primitive(cls: Type[PoolId], value: str) -> PoolId:
         return cls(value)
+
+
+# Port is a Word16 (cardano-ledger-core StakePool.hs; "expected word16").
+_PORT = optional_word_hook(word16, "Port")
 
 
 @dataclass(repr=False)
@@ -171,9 +193,14 @@ class SingleHostAddr(ArrayCBORSerializable):
     def from_primitive(
         cls: Type[SingleHostAddr], values: Union[list, tuple]
     ) -> SingleHostAddr:
-        if values[0] == 0:
+        if values and check_tag("SingleHostAddr", values[0]) == 0:
+            check_arity("SingleHostAddr", values, 4)
+            # ``decodeIPv4``/``decodeIPv6``: exactly 4 and 16 bytes when present.
+            for name, ip, size in (("ipv4", values[2], 4), ("ipv6", values[3], 16)):
+                if ip is not None:
+                    check_bytes(f"SingleHostAddr {name}", ip, size)
             return cls(
-                port=values[1],
+                port=_PORT(values[1]),
                 ipv4=values[2],
                 ipv6=values[3],
             )
@@ -196,10 +223,13 @@ class SingleHostName(ArrayCBORSerializable):
     def from_primitive(
         cls: Type[SingleHostName], values: Union[list, tuple]
     ) -> SingleHostName:
-        if values[0] == 1:
+        if values and check_tag("SingleHostName", values[0]) == 1:
+            check_arity("SingleHostName", values, 3)
             return cls(
-                port=values[1],
-                dns_name=values[2],
+                port=_PORT(values[1]),
+                # ``DnsName``: text of at most 128 bytes (64 before version 9), never
+                # null (cardano-ledger-core ``StakePool.hs:435-449``).
+                dns_name=dns_name(values[2]),
             )
         else:
             raise DeserializeException(f"Invalid SingleHostName type {values[0]}")
@@ -219,9 +249,10 @@ class MultiHostName(ArrayCBORSerializable):
     def from_primitive(
         cls: Type[MultiHostName], values: Union[list, tuple]
     ) -> MultiHostName:
-        if values[0] == 2:
+        if values and check_tag("MultiHostName", values[0]) == 2:
+            check_arity("MultiHostName", values, 2)
             return cls(
-                dns_name=values[1],
+                dns_name=dns_name(values[1]),
             )
         else:
             raise DeserializeException(f"Invalid MultiHostName type {values[0]}")
@@ -230,24 +261,87 @@ class MultiHostName(ArrayCBORSerializable):
 Relay = Union[SingleHostAddr, SingleHostName, MultiHostName]
 
 
+def _decode_metadata_url(value: Any) -> Any:
+    url(value, "PoolMetadata url")
+    if not isinstance(value, str):
+        raise DeserializeException(
+            f"PoolMetadata url: expected a text string, got {type(value).__name__}"
+        )
+    return value
+
+
 @dataclass(repr=False)
 class PoolMetadata(ArrayCBORSerializable):
-    url: str
+    """``PoolMetadata`` (cardano-ledger-core ``StakePool.hs:330-334,668-670``): a
+    ``Url`` (at most 128 bytes, 64 before version 9) and a hash of any length."""
+
+    url: str = field(metadata={"object_hook": _decode_metadata_url})
     pool_metadata_hash: PoolMetadataHash
+
+
+def _decode_margin(value: Any) -> Fraction:
+    # ``sppMargin :: UnitInterval``: a tag-30 rational in [0, 1].
+    unit_interval(value, "PoolParams margin")
+    if not isinstance(value, Fraction):
+        raise DeserializeException(
+            f"PoolParams margin: expected a rational, got {type(value).__name__}"
+        )
+    return value
+
+
+def _decode_pool_reward_account(value: Any) -> RewardAccountHash:
+    # ``sppAccountAddress :: AccountAddress`` (``fromCborAccountAddress``).
+    return RewardAccountHash.from_primitive(
+        reward_account(value, "PoolParams reward account")
+    )
+
+
+_PoolOwners = Union[List[VerificationKeyHash], OrderedSet[VerificationKeyHash]]
+_RELAYS_PLAN = _lazy_field_handler(Optional[List[Relay]])  # type: ignore[arg-type]
+
+
+def _decode_relays(value: Any) -> Any:
+    # ``sppRelays :: StrictSeq StakePoolRelay``: ``decodeStrictSeq``, a plain array
+    # (definite or not), never null and never a tagged set.
+    if decoding_cbor() and not isinstance(value, (list, tuple, IndefiniteList)):
+        raise DeserializeException(
+            f"PoolParams relays: expected an array, got {type(value).__name__}"
+        )
+    return _RELAYS_PLAN(value)
 
 
 @dataclass(repr=False)
 class PoolParams(ArrayCBORSerializable):
+    """Stake pool parameters (``StakePoolParams``, cardano-ledger-core
+    ``StakePool.hs:727-752``). On the CBOR decode path they are exactly nine fields:
+    ``id`` is a pycardano extension and never part of the encoding."""
+
     operator: PoolKeyHash
     vrf_keyhash: VrfKeyHash
-    pledge: int
-    cost: int
-    margin: Fraction
-    reward_account: RewardAccountHash
-    pool_owners: Union[List[VerificationKeyHash], OrderedSet[VerificationKeyHash]]
-    relays: Optional[List[Relay]] = None
+    pledge: int = field(metadata={"object_hook": word_hook(word64, "Pledge")})
+    cost: int = field(metadata={"object_hook": word_hook(word64, "Cost")})
+    margin: Fraction = field(metadata={"object_hook": _decode_margin})
+    reward_account: RewardAccountHash = field(
+        metadata={"object_hook": _decode_pool_reward_account}
+    )
+    # ``sppOwners :: Set (KeyHash ..)``: ``decodeSet``.
+    pool_owners: _PoolOwners = field(
+        metadata={"object_hook": set_field_hook("PoolParams: owners", _PoolOwners, SET)}
+    )
+    relays: Optional[List[Relay]] = field(
+        default=None, metadata={"object_hook": _decode_relays}
+    )
     pool_metadata: Optional[PoolMetadata] = None
     id: Optional[PoolId] = field(default=None, metadata={"optional": True})
+
+    @classmethod
+    @limit_primitive_type(list, tuple, IndefiniteList)
+    def from_primitive(
+        cls: Type[PoolParams], values: Union[list, tuple, IndefiniteList]
+    ) -> PoolParams:
+        if decoding_cbor():
+            check_arity("StakePoolParams", values, 9)
+        return super().from_primitive(values)
 
 
 @dataclass(repr=False)

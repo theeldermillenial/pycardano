@@ -8,14 +8,23 @@ import typing
 from dataclasses import dataclass, field, fields
 from enum import Enum
 from hashlib import sha256
-from typing import Any, List, Optional, Tuple, Type, Union
+from typing import Any, ClassVar, List, Optional, Tuple, Type, Union
 from weakref import WeakKeyDictionary
 
 from cbor2 import CBORTag
 from nacl.encoding import RawEncoder
 from nacl.hash import blake2b
-from typeguard import typechecked
+from typeguard import typechecked, typeguard_ignore
 
+from pycardano._strict import (
+    check_arity,
+    decoding_cbor,
+    decoding_protocol_version,
+    ex_units_word,
+    word8,
+    word32,
+    word_hook,
+)
 from pycardano.cbor import FrozenDict
 from pycardano.exception import DeserializeException, InvalidArgumentException
 from pycardano.hash import DATUM_HASH_SIZE, SCRIPT_HASH_SIZE, DatumHash, ScriptHash
@@ -24,10 +33,13 @@ from pycardano.serialization import (
     ArrayCBORSerializable,
     ByteString,
     CBORSerializable,
+    CBORSpans,
     DictCBORSerializable,
+    DuplicateKeyMap,
     IndefiniteList,
     Primitive,
     RawCBOR,
+    _cbor_head,
     default_encoder,
     dumps,
     limit_primitive_type,
@@ -51,6 +63,7 @@ __all__ = [
     "RedeemerKey",
     "RedeemerValue",
     "RedeemerMap",
+    "check_plutus_data",
     "Redeemers",
     "ScriptType",
     "datum_hash",
@@ -549,7 +562,13 @@ class PlutusData(ArrayCBORSerializable):
         >>> test.to_cbor_hex()
         'd87a9f187b43333231ff'
         >>> assert test == Test.from_cbor("d87a9f187b43333231ff")
+
+    Decoded with :meth:`from_cbor`, it keeps its original bytes, and its hash is
+    taken over them (``Data`` is ``MemoBytes``, cardano-ledger-core
+    ``Plutus/Data.hs:111``).
     """
+
+    _MEMOIZE: ClassVar[bool] = True
 
     MAX_BYTES_SIZE = 64
 
@@ -655,6 +674,13 @@ class PlutusData(ArrayCBORSerializable):
     def hash(self) -> DatumHash:
         return datum_hash(self)
 
+    @typeguard_ignore
+    def _attach_cbor_memo(
+        self, data: bytes, start: int, end: int, spans: Optional[CBORSpans] = None
+    ) -> None:
+        check_plutus_data(data, start, end)
+        super()._attach_cbor_memo(data, start, end, spans)
+
     def to_dict(self) -> dict:
         """
         Convert to a dictionary.
@@ -677,7 +703,7 @@ class PlutusData(ArrayCBORSerializable):
                 return {"bytes": obj.value.hex()}
             elif isinstance(obj, IndefiniteList) or isinstance(obj, list):
                 return {"list": [_dfs(item) for item in obj]}
-            elif isinstance(obj, dict):
+            elif isinstance(obj, (dict, DuplicateKeyMap)):
                 return {"map": [{"v": _dfs(v), "k": _dfs(k)} for k, v in obj.items()]}
             elif isinstance(obj, PlutusData):
                 return {
@@ -837,12 +863,41 @@ class PlutusData(ArrayCBORSerializable):
         return self.__class__.from_cbor(self.to_cbor_hex())
 
 
-RawDatum = Union[PlutusData, dict, int, bytes, IndefiniteList, RawCBOR, CBORTag]
+# A Plutus ``List`` arrives as a definite or an indefinite array; both are data
+# (cardano-ledger-core ``Plutus/Data.hs``, ``decodeData`` via plutus-core).
+# A map with a repeated key is a DuplicateKeyMap: Data's map is a list of pairs and
+# keeps every one (plutus-core ``PlutusCore/Data.hs`` ``decodeMap``).
+RawDatum = Union[
+    PlutusData,
+    dict,
+    DuplicateKeyMap,
+    int,
+    bytes,
+    list,
+    IndefiniteList,
+    RawCBOR,
+    CBORTag,
+]
 
 
 @dataclass(repr=True)
 class RawPlutusData(CBORSerializable):
+    """Plutus data kept as decoded CBOR primitives.
+
+    Decoded Plutus data keeps its original bytes (``Data`` is ``MemoBytes``,
+    cardano-ledger-core ``Plutus/Data.hs:111``), and its hash is taken over them
+    (``hashData``, ``Plutus/Data.hs:259-260``).
+    """
+
+    _MEMOIZE: ClassVar[bool] = True
+
     data: RawDatum
+
+    def _attach_cbor_memo(
+        self, data: bytes, start: int, end: int, spans: Optional[CBORSpans] = None
+    ) -> None:
+        check_plutus_data(data, start, end)
+        super()._attach_cbor_memo(data, start, end, spans)
 
     def to_primitive(self) -> Primitive:
         def _dfs(obj):
@@ -850,6 +905,10 @@ class RawPlutusData(CBORSerializable):
                 return IndefiniteList([_dfs(item) for item in obj])
             elif isinstance(obj, dict):
                 return {_dfs(k): _dfs(v) for k, v in obj.items()}
+            elif isinstance(obj, DuplicateKeyMap):
+                return DuplicateKeyMap(
+                    [(_dfs(k), _dfs(v)) for k, v in obj.items()], obj.indefinite
+                )
             elif isinstance(obj, CBORTag) and isinstance(obj.value, list) and obj.value:
                 if obj.tag != 102:
                     value = IndefiniteList([_dfs(item) for item in obj.value])
@@ -877,7 +936,7 @@ class RawPlutusData(CBORSerializable):
                 return {"bytes": obj.value.hex()}
             elif isinstance(obj, (IndefiniteList, list, tuple)):
                 return {"list": [_dfs(item) for item in obj]}
-            elif isinstance(obj, (dict, FrozenDict)):
+            elif isinstance(obj, (dict, FrozenDict, DuplicateKeyMap)):
                 return {"map": [{"v": _dfs(v), "k": _dfs(k)} for k, v in obj.items()]}
             elif isinstance(obj, CBORTag):
                 constructor, fields = get_constructor_id_and_fields(obj)
@@ -902,7 +961,15 @@ class RawPlutusData(CBORSerializable):
 
     @classmethod
     @limit_primitive_type(
-        PlutusData, dict, int, bytes, IndefiniteList, RawCBOR, CBORTag
+        PlutusData,
+        dict,
+        DuplicateKeyMap,
+        int,
+        bytes,
+        list,
+        IndefiniteList,
+        RawCBOR,
+        CBORTag,
     )  # equal to RawDatum parameter list
     def from_primitive(cls: Type[RawPlutusData], value: RawDatum) -> RawPlutusData:
         def _normalize(obj):
@@ -978,8 +1045,153 @@ class RawPlutusData(CBORSerializable):
         return self.__class__.from_cbor(self.to_cbor_hex())
 
 
-Datum = Union[PlutusData, dict, int, bytes, IndefiniteList, RawCBOR, RawPlutusData]
+Datum = Union[
+    PlutusData,
+    dict,
+    DuplicateKeyMap,
+    int,
+    bytes,
+    IndefiniteList,
+    RawCBOR,
+    RawPlutusData,
+]
 """Plutus Datum type. A Union type that contains all valid datum types."""
+
+
+# --- Validity of Plutus data on the wire ---------------------------------------------
+#
+# Haskell decodes ``Data`` with plutus-core's ``decodeData`` (``PlutusCore/Data.hs``,
+# used by cardano-ledger-core ``Plutus/Data.hs`` for witness datums, inline datums and
+# redeemer data). It accepts less than CBOR does, so these checks run over the
+# original bytes of every datum and redeemer decoded from CBOR:
+#
+# * integers of major types 0 and 1, of any width; a bignum only with the one-byte tag
+#   heads 0xc2 and 0xc3 (cborg reports those as ``TypeInteger``), holding a byte
+#   string;
+# * byte strings of at most 64 bytes, and indefinite byte strings whose every chunk
+#   has at most 64 bytes (``decodeBoundedBytes``, also inside a bignum);
+# * lists and maps, definite or indefinite;
+# * constructors: tags 121 to 127 and 1280 to 1400 around a list, and tag 102 around
+#   ``[word64, list]`` (``decodeConstr``);
+# * nothing else: no text, no simple values or floats, no other tag (55799 included).
+
+
+def _plutus_data_error(offset: int, message: str) -> DeserializeException:
+    return DeserializeException(f"Invalid Plutus data at byte {offset}: {message}")
+
+
+def _check_bounded_bytes(data: bytes, offset: int) -> int:
+    major, length, after = _cbor_head(data, offset)
+    if major != 2:
+        raise _plutus_data_error(offset, "expected bytes")
+    if length is not None:
+        if length > 64:
+            raise _plutus_data_error(offset, "ByteString exceeds 64 bytes")
+        return after + length
+    offset = after
+    while data[offset] != 0xFF:
+        _, length, after = _cbor_head(data, offset)
+        if length > 64:  # type: ignore[operator]
+            raise _plutus_data_error(offset, "ByteString exceeds 64 bytes")
+        offset = after + length  # type: ignore[operator]
+    return offset + 1
+
+
+def _check_data_list(data: bytes, start: int) -> int:
+    major, count, offset = _cbor_head(data, start)
+    if major != 4:
+        raise _plutus_data_error(start, "expected list len or indef")
+    if count is None:
+        while data[offset] != 0xFF:
+            offset = _check_data(data, offset)
+        return offset + 1
+    for _ in range(count):
+        offset = _check_data(data, offset)
+    return offset
+
+
+_TYPE_NAMES = {3: "TypeString", 7: "simple value or float"}
+
+
+def _check_data(data: bytes, offset: int) -> int:
+    """Check the ``Data`` item at ``offset`` as ``decodeData`` reads it; return where it
+    ends."""
+    initial = data[offset]
+    major = initial >> 5
+    if major in (0, 1):
+        return _cbor_head(data, offset)[2]
+    if major == 2:
+        return _check_bounded_bytes(data, offset)
+    if major == 4:
+        return _check_data_list(data, offset)
+    if major == 5:
+        _, count, after = _cbor_head(data, offset)
+        if count is None:
+            while data[after] != 0xFF:
+                after = _check_data(data, _check_data(data, after))
+            return after + 1
+        for _ in range(count):
+            after = _check_data(data, _check_data(data, after))
+        return after
+    if major == 6:
+        if initial in (0xC2, 0xC3):
+            # ``decodeBoundedBigInteger``: the payload is a bounded byte string.
+            if data[offset + 1] >> 5 != 2:
+                raise _plutus_data_error(offset, "Bignum must contain a byte string")
+            return _check_bounded_bytes(data, offset + 1)
+        _, tag, after = _cbor_head(data, offset)
+        if 121 <= tag <= 127 or 1280 <= tag <= 1400:  # type: ignore[operator]
+            return _check_data_list(data, after)
+        if tag == 102:
+            # ``decodeConstrExtended``: a list of exactly a ``Word64`` and a list.
+            major, count, after = _cbor_head(data, after)
+            if major != 4:
+                raise _plutus_data_error(offset, "expected list len or indef")
+            if count is not None and count != 2:
+                raise _plutus_data_error(offset, "Expected exactly two elements")
+            if data[after] >> 5 != 0:
+                raise _plutus_data_error(after, "expected word")
+            after = _check_data_list(data, _cbor_head(data, after)[2])
+            if count is None:
+                if data[after] != 0xFF:
+                    raise _plutus_data_error(offset, "Expected exactly two elements")
+                after += 1
+            return after
+        raise _plutus_data_error(offset, f"Unrecognized tag {tag}")
+    raise _plutus_data_error(
+        offset, f"Unrecognized value of type {_TYPE_NAMES.get(major, major)}"
+    )
+
+
+def check_plutus_data(data: bytes, start: int = 0, end: Optional[int] = None) -> None:
+    """Refuse the CBOR item ``data[start:end]`` unless Haskell decodes it as Plutus
+    ``Data`` (plutus-core ``PlutusCore/Data.hs`` ``decodeData``). The bytes must be
+    well-formed CBOR (decoded once already).
+
+    Raises:
+        DeserializeException: When Haskell would refuse the data.
+    """
+    if end is None:
+        end = len(data)
+    try:
+        stop = _check_data(data, start)
+    except IndexError:  # pragma: no cover - the bytes were decoded once already
+        raise _plutus_data_error(start, "truncated")
+    if stop != end:  # pragma: no cover - the span is one item
+        raise _plutus_data_error(stop, "trailing bytes")
+
+
+def check_redeemers_data(data: bytes, start: int) -> None:
+    """Check the data of every redeemer in the redeemers at ``data[start:]``: the
+    third element of each ``[tag, index, data, ex_units]`` (list form), or the first
+    of each ``[data, ex_units]`` value (map form)."""
+    spans = CBORSpans(data)
+    if data[start] >> 5 == 5:
+        for _, value_start, _ in spans.entries(start):
+            check_plutus_data(data, *spans.items(value_start)[0])
+    else:
+        for element_start, _ in spans.items(start):
+            check_plutus_data(data, *spans.items(element_start)[2])
 
 
 def datum_hash(datum: Datum) -> DatumHash:
@@ -1010,14 +1222,25 @@ class RedeemerTag(CBORSerializable, Enum):
     @classmethod
     @limit_primitive_type(int)
     def from_primitive(cls: Type[RedeemerTag], value: int) -> RedeemerTag:
+        if decoding_cbor():
+            # ``decCBORGroup`` of ``PlutusPurpose AsIx``: a ``decodeWord8`` tag, 0 to 5
+            # in Conway (cardano-ledger-conway ``Scripts.hs:292-300``), 0 to 3 before
+            # (cardano-ledger-alonzo ``Scripts.hs:407-413``).
+            word8(value, "Redeemer tag")
+            if value > (5 if decoding_protocol_version() >= 9 else 3):
+                raise DeserializeException(f"Unexpected tag for PlutusPurpose: {value}")
         return cls(value)
 
 
 @dataclass(repr=False)
 class ExecutionUnits(ArrayCBORSerializable):
-    mem: int
+    # Decoded as Word64 and bounded by Int64 (Alonzo Scripts.hs: "values must not
+    # exceed maxBound :: Int64").
+    mem: int = field(metadata={"object_hook": word_hook(ex_units_word, "ExUnits mem")})
 
-    steps: int
+    steps: int = field(
+        metadata={"object_hook": word_hook(ex_units_word, "ExUnits steps")}
+    )
 
     def __add__(self, other: ExecutionUnits) -> ExecutionUnits:
         if not isinstance(other, ExecutionUnits):
@@ -1046,12 +1269,21 @@ class Redeemer(ArrayCBORSerializable):
     @classmethod
     @limit_primitive_type(list, tuple)
     def from_primitive(cls: Type[Redeemer], values: list) -> Redeemer:
+        # [tag, index, data, ex_units]
+        check_arity("Redeemer", values, 4)
         if isinstance(values[2], CBORTag) and cls is Redeemer:
             values[2] = RawPlutusData.from_primitive(values[2])
         redeemer = super(Redeemer, cls).from_primitive([values[2], values[3]])
         redeemer.tag = RedeemerTag.from_primitive(values[0])
-        redeemer.index = values[1]
+        # The index of ``AsIx`` is a ``Word32`` (``decCBOR`` of ``AsIx``).
+        redeemer.index = word32(values[1], "Redeemer index")
         return redeemer
+
+    def _attach_cbor_memo(
+        self, data: bytes, start: int, end: int, spans: Optional[CBORSpans] = None
+    ) -> None:
+        check_plutus_data(data, *(spans or CBORSpans(data)).items(start)[2])
+        super()._attach_cbor_memo(data, start, end, spans)
 
 
 @dataclass(repr=False)
@@ -1063,8 +1295,10 @@ class RedeemerKey(ArrayCBORSerializable):
     @classmethod
     @limit_primitive_type(list, tuple)
     def from_primitive(cls: Type[RedeemerKey], values: list) -> RedeemerKey:
+        check_arity("RedeemerKey", values, 2)
         tag = RedeemerTag.from_primitive(values[0])
-        index = values[1]
+        # The index of ``AsIx`` is a ``Word32`` (``decCBOR`` of ``AsIx``).
+        index = word32(values[1], "Redeemer index")
         return cls(tag, index)
 
     def __eq__(self, other):
@@ -1085,9 +1319,16 @@ class RedeemerValue(ArrayCBORSerializable):
     @classmethod
     @limit_primitive_type(list, tuple)
     def from_primitive(cls: Type[RedeemerValue], values: list) -> RedeemerValue:
+        check_arity("RedeemerValue", values, 2)
         if isinstance(values[0], CBORTag) and cls is RedeemerValue:
             values[0] = RawPlutusData.from_primitive(values[0])
         return super(RedeemerValue, cls).from_primitive([values[0], values[1]])
+
+    def _attach_cbor_memo(
+        self, data: bytes, start: int, end: int, spans: Optional[CBORSpans] = None
+    ) -> None:
+        check_plutus_data(data, *(spans or CBORSpans(data)).items(start)[0])
+        super()._attach_cbor_memo(data, start, end, spans)
 
     def __eq__(self, other):
         if not isinstance(other, RedeemerValue):
@@ -1097,9 +1338,26 @@ class RedeemerValue(ArrayCBORSerializable):
 
 @typechecked
 class RedeemerMap(DictCBORSerializable):
+    """Redeemers in the map form. Decoded redeemers keep their original bytes
+    (``Redeemers`` is ``MemoBytes``, cardano-ledger-alonzo ``TxWits.hs:183``)."""
+
+    _MEMOIZE: ClassVar[bool] = True
+
     KEY_TYPE = RedeemerKey
 
     VALUE_TYPE = RedeemerValue
+
+    def _attach_cbor_memo(
+        self, data: bytes, start: int, end: int, spans: Optional[CBORSpans] = None
+    ) -> None:
+        check_redeemers_data(data, start)
+        super()._attach_cbor_memo(data, start, end, spans)
+
+    @classmethod
+    def _resolve_duplicate_keys(cls, value: DuplicateKeyMap) -> dict:
+        # ``RedeemersRaw . Map.fromList``: the last entry of a repeated key wins, at
+        # every protocol version (cardano-ledger-alonzo ``TxWits.hs:588-595``).
+        return value.last_wins()
 
 
 Redeemers = Union[List[Redeemer], RedeemerMap]
