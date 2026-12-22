@@ -5,7 +5,7 @@ from enum import Enum, unique
 from fractions import Fraction
 from typing import Dict, Optional, Tuple, Type, Union
 
-from pycardano._strict import check_arity, check_tag
+from pycardano._strict import check_arity, check_tag, word16, word64, word_hook
 from pycardano.certificate import Anchor, GovernanceCredential, GovernanceKeyType
 from pycardano.crypto.bech32 import bech32_decode, convertbits, encode
 from pycardano.exception import (
@@ -100,7 +100,8 @@ class GovActionId(ArrayCBORSerializable):
         check_arity("GovActionId", values, 2)
         return cls(
             transaction_id=TransactionId.from_primitive(values[0]),
-            gov_action_index=values[1],
+            # GovActionIx is a Word16 ("expected word16").
+            gov_action_index=word16(values[1], "GovActionIx"),
         )
 
     def __hash__(self):
@@ -635,7 +636,7 @@ GovAction = Union[
 class ProposalProcedure(ArrayCBORSerializable):
     """Represents a proposal procedure for governance actions."""
 
-    deposit: int
+    deposit: int = field(metadata={"object_hook": word_hook(word64, "Deposit")})
     """The deposit required to submit a proposal"""
 
     reward_account: bytes

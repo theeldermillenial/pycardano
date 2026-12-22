@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from enum import Enum, unique
 from typing import Optional, Tuple, Type, Union
 
-from pycardano._strict import check_arity, check_tag
+from pycardano._strict import check_arity, check_tag, word64, word_hook
 from pycardano.crypto.bech32 import bech32_decode, convertbits, encode
 from pycardano.exception import (
     DecodingException,
@@ -480,7 +480,7 @@ class PoolRetirement(CodedSerializable):
     pool_keyhash: PoolKeyHash
     """The hash of the pool's key that is being retired"""
 
-    epoch: int
+    epoch: int = field(metadata={"object_hook": word_hook(word64, "EpochNo")})
     """The epoch number when the pool will retire"""
 
 
@@ -492,7 +492,7 @@ class StakeRegistrationConway(CodedSerializable):
     stake_credential: StakeCredential
     """The stake credential being registered"""
 
-    coin: int
+    coin: int = field(metadata={"object_hook": word_hook(word64, "Coin")})
     """The amount of coins associated with this registration"""
 
 
@@ -504,7 +504,7 @@ class StakeDeregistrationConway(CodedSerializable):
     stake_credential: StakeCredential
     """The stake credential being deregistered"""
 
-    coin: int
+    coin: int = field(metadata={"object_hook": word_hook(word64, "Coin")})
     """The amount of coins associated with this deregistration"""
 
 
@@ -546,7 +546,7 @@ class StakeRegistrationAndDelegation(CodedSerializable):
     pool_keyhash: PoolKeyHash
     """The hash of the pool's key receiving the delegation"""
 
-    coin: int
+    coin: int = field(metadata={"object_hook": word_hook(word64, "Coin")})
     """The amount of coins associated with this registration"""
 
 
@@ -561,7 +561,7 @@ class StakeRegistrationAndVoteDelegation(CodedSerializable):
     drep: DRep
     """The DRep receiving the voting power delegation"""
 
-    coin: int
+    coin: int = field(metadata={"object_hook": word_hook(word64, "Coin")})
     """The amount of coins associated with this registration"""
 
 
@@ -579,7 +579,7 @@ class StakeRegistrationAndDelegationAndVoteDelegation(CodedSerializable):
     drep: DRep
     """The DRep receiving the voting power delegation"""
 
-    coin: int
+    coin: int = field(metadata={"object_hook": word_hook(word64, "Coin")})
     """The amount of coins associated with this registration"""
 
 
@@ -615,7 +615,7 @@ class RegDRepCert(CodedSerializable):
     drep_credential: DRepCredential
     """The credential of the DRep being registered"""
 
-    coin: int
+    coin: int = field(metadata={"object_hook": word_hook(word64, "Coin")})
     """The amount of coins associated with this registration"""
 
     anchor: Optional[Anchor] = field(default=None)
@@ -630,7 +630,7 @@ class UnregDRepCertificate(CodedSerializable):
     drep_credential: DRepCredential
     """The credential of the DRep being unregistered"""
 
-    coin: int
+    coin: int = field(metadata={"object_hook": word_hook(word64, "Coin")})
     """The amount of coins associated with this unregistration"""
 
 

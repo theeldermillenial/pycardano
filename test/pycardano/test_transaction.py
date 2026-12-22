@@ -11,7 +11,11 @@ from typeguard import TypeCheckError
 
 from pycardano import ParameterChangeAction
 from pycardano.address import Address
-from pycardano.exception import InvalidDataException, InvalidOperationException
+from pycardano.exception import (
+    DeserializeException,
+    InvalidDataException,
+    InvalidOperationException,
+)
 from pycardano.hash import SCRIPT_HASH_SIZE, ScriptHash, TransactionId
 from pycardano.key import PaymentKeyPair, PaymentSigningKey, VerificationKey
 from pycardano.nativescript import ScriptPubkey
@@ -822,3 +826,58 @@ def test_decode_byron_transaction():
     assert tx.id == TransactionId.from_primitive(
         "52e274237caceb4e0916587d2b4ba19d89fb40e8e85338f9bb4f75fcec1256a2"
     )
+
+
+# --- integer domains (vibe-node pycardano audit, fix #6) ---------------------------
+
+
+def _txin_cbor(index_cbor: bytes) -> bytes:
+    return b"\x82\x58\x20" + bytes(32) + index_cbor
+
+
+@pytest.mark.parametrize(
+    "index_cbor",
+    [
+        b"\x1a\x00\x01\x00\x00",  # 65536 > Word16
+        b"\x20",  # -1
+        b"\xf5",  # true
+        b"\xc2\x41\x00",  # 0 as a tag-2 bignum
+    ],
+)
+def test_txin_index_is_a_word16_on_cbor_decode(index_cbor):
+    with pytest.raises(DeserializeException):
+        TransactionInput.from_cbor(_txin_cbor(index_cbor))
+
+
+def test_txin_index_accepts_word16_range():
+    assert TransactionInput.from_cbor(_txin_cbor(b"\x19\xff\xff")).index == 65535
+    # A non-minimal encoding is not a bignum: Haskell accepts it.
+    assert TransactionInput.from_cbor(_txin_cbor(b"\x19\x00\x00")).index == 0
+
+
+@pytest.mark.parametrize(
+    "coin_cbor",
+    [
+        b"\x24",  # -5
+        b"\xc2\x49\x01" + bytes(8),  # 2^64
+        b"\xc2\x43\x1e\x84\x80",  # 2000000 as a bignum
+    ],
+)
+def test_output_coin_is_a_word64_on_cbor_decode(coin_cbor):
+    raw = b"\x82\x58\x1d\x61" + b"\xab" * 28 + coin_cbor
+    with pytest.raises(DeserializeException):
+        TransactionOutput.from_cbor(raw)
+
+
+def test_value_python_arithmetic_may_go_negative():
+    # Outside the CBOR decode path, from_primitive still builds the intermediate
+    # values pycardano's arithmetic uses.
+    assert Value.from_primitive([-10, {}]).coin == -10
+
+
+def test_bignum_still_decodes_in_plutus_data():
+    from pycardano.plutus import RawPlutusData
+
+    raw = b"\xd8\x79\x9f\xc2\x49\x01" + bytes(8) + b"\xc2\x41\x05\xff"
+    data = RawPlutusData.from_cbor(raw)
+    assert data.data.value == [1 << 64, 5]

@@ -39,7 +39,14 @@ from cbor2 import undefined
 from frozenlist import FrozenList
 from pprintpp import pformat
 
-from pycardano._strict import _DECODING_CBOR, check_arity, check_tag, decoding_cbor
+from pycardano._strict import (
+    _DECODING_CBOR,
+    check_arity,
+    check_tag,
+    decode_negative_bignum,
+    decode_positive_bignum,
+    decoding_cbor,
+)
 from pycardano.cbor import FrozenDict, cbor2
 from pycardano.exception import DeserializeException, SerializeException
 from pycardano.types import check_type, typechecked
@@ -770,6 +777,10 @@ def _decode_self_describe(value: Any, immutable: bool) -> Any:
 # revisit, and regular expressions (35) and MIME messages (36) keep the decoded
 # string inside the result. Deferring keeps both routes identical for them.
 _HOOKED_SEMANTIC_DECODERS = {
+    # Bignums decode to ``BigNum``, an ``int`` that remembers its encoding, so that
+    # fixed-width integer fields can refuse them as Haskell's decodeWord* does.
+    2: decode_positive_bignum,
+    3: decode_negative_bignum,
     258: _decode_ordered_set,
     55799: _decode_self_describe,
     28: _defer_to_scan,
@@ -827,6 +838,8 @@ def _loads_scan(payload: bytes, **kwargs: Any) -> Any:
     """Decode with cbor2, then restore representation from a byte scan of the input."""
     semantic_decoders = dict(kwargs.pop("semantic_decoders", {}))
     semantic_decoders.setdefault(258, _decode_ordered_set)
+    semantic_decoders.setdefault(2, decode_positive_bignum)
+    semantic_decoders.setdefault(3, decode_negative_bignum)
     # Duplicate keys collapse into a single entry on decode, which loses data and
     # makes the original encoding impossible to reproduce. Reject them by default.
     kwargs.setdefault("allow_duplicate_keys", False)

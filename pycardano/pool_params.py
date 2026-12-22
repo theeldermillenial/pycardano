@@ -9,7 +9,15 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import List, Optional, Type, Union
 
-from pycardano._strict import check_arity, check_bytes, check_tag
+from pycardano._strict import (
+    check_arity,
+    check_bytes,
+    check_tag,
+    optional_word_hook,
+    word16,
+    word64,
+    word_hook,
+)
 from pycardano.crypto.bech32 import bech32_decode, decode, encode
 from pycardano.exception import DecodingException, DeserializeException
 from pycardano.hash import (
@@ -69,6 +77,10 @@ class PoolId(CBORSerializable):
     @limit_primitive_type(str)
     def from_primitive(cls: Type[PoolId], value: str) -> PoolId:
         return cls(value)
+
+
+# Port is a Word16 (cardano-ledger-core StakePool.hs; "expected word16").
+_PORT = optional_word_hook(word16, "Port")
 
 
 @dataclass(repr=False)
@@ -179,7 +191,7 @@ class SingleHostAddr(ArrayCBORSerializable):
                 if ip is not None:
                     check_bytes(f"SingleHostAddr {name}", ip, size)
             return cls(
-                port=values[1],
+                port=_PORT(values[1]),
                 ipv4=values[2],
                 ipv6=values[3],
             )
@@ -205,7 +217,7 @@ class SingleHostName(ArrayCBORSerializable):
         if values and check_tag("SingleHostName", values[0]) == 1:
             check_arity("SingleHostName", values, 3)
             return cls(
-                port=values[1],
+                port=_PORT(values[1]),
                 dns_name=values[2],
             )
         else:
@@ -248,8 +260,8 @@ class PoolMetadata(ArrayCBORSerializable):
 class PoolParams(ArrayCBORSerializable):
     operator: PoolKeyHash
     vrf_keyhash: VrfKeyHash
-    pledge: int
-    cost: int
+    pledge: int = field(metadata={"object_hook": word_hook(word64, "Pledge")})
+    cost: int = field(metadata={"object_hook": word_hook(word64, "Cost")})
     margin: Fraction
     reward_account: RewardAccountHash
     pool_owners: Union[List[VerificationKeyHash], OrderedSet[VerificationKeyHash]]

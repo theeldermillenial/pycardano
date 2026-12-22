@@ -134,8 +134,15 @@ def word(value: Any, maximum: int, what: str) -> int:
 
     ``bool`` (CBOR simple values) and :class:`BigNum` are refused, as Haskell's
     ``decodeWord*`` refuses them.
+
+    The check applies on the CBOR decode path (:func:`decoding_cbor`). Python
+    callers of ``from_primitive`` may build intermediate values outside the
+    ledger's domain (a negative :class:`Value` difference, for instance), so for
+    them the value passes through unchanged, as before.
     """
     if type(value) is not int or not 0 <= value <= maximum:
+        if not decoding_cbor():
+            return value
         if isinstance(value, int) and type(value) is not bool and 0 <= value <= maximum:
             reason = "a bignum"
         else:
@@ -163,8 +170,13 @@ def ex_units_word(value: Any, what: str = "ExUnits") -> int:
 
 
 def int64(value: Any, what: str = "Int64") -> int:
-    """A signed integer in the ``Int64`` range, not a bool and not a bignum."""
+    """A signed integer in the ``Int64`` range, not a bool and not a bignum.
+
+    As :func:`word`, the check applies on the CBOR decode path only.
+    """
     if type(value) is not int or not INT64_MIN <= value <= INT64_MAX:
+        if not decoding_cbor():
+            return value
         raise DeserializeException(
             f"{what}: expected an integer in [{INT64_MIN}, {INT64_MAX}], got {value!r}"
         )

@@ -16,7 +16,7 @@ from nacl.encoding import RawEncoder
 from nacl.hash import blake2b
 from typeguard import typechecked
 
-from pycardano._strict import check_arity
+from pycardano._strict import check_arity, ex_units_word, word_hook
 from pycardano.cbor import FrozenDict
 from pycardano.exception import DeserializeException, InvalidArgumentException
 from pycardano.hash import DATUM_HASH_SIZE, SCRIPT_HASH_SIZE, DatumHash, ScriptHash
@@ -1016,9 +1016,13 @@ class RedeemerTag(CBORSerializable, Enum):
 
 @dataclass(repr=False)
 class ExecutionUnits(ArrayCBORSerializable):
-    mem: int
+    # Decoded as Word64 and bounded by Int64 (Alonzo Scripts.hs: "values must not
+    # exceed maxBound :: Int64").
+    mem: int = field(metadata={"object_hook": word_hook(ex_units_word, "ExUnits mem")})
 
-    steps: int
+    steps: int = field(
+        metadata={"object_hook": word_hook(ex_units_word, "ExUnits steps")}
+    )
 
     def __add__(self, other: ExecutionUnits) -> ExecutionUnits:
         if not isinstance(other, ExecutionUnits):

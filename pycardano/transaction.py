@@ -11,7 +11,15 @@ from nacl.encoding import RawEncoder
 from nacl.hash import blake2b
 from pprintpp import pformat
 
-from pycardano._strict import check_arity, check_bytes, check_tag
+from pycardano._strict import (
+    check_arity,
+    check_bytes,
+    check_tag,
+    int64,
+    word16,
+    word64,
+    word_hook,
+)
 from pycardano.address import Address
 from pycardano.certificate import Certificate
 from pycardano.exception import DeserializeException, InvalidDataException
@@ -35,6 +43,7 @@ from pycardano.serialization import (
     CBORSerializable,
     DictBase,
     DictCBORSerializable,
+    IndefiniteList,
     MapCBORSerializable,
     NonEmptyOrderedSet,
     OrderedSet,
@@ -69,7 +78,8 @@ _MIN_INT64 = -(1 << 63)
 class TransactionInput(ArrayCBORSerializable):
     transaction_id: TransactionId
 
-    index: int
+    # TxIx is a Word16 (cardano-ledger-core BaseTypes.hs; "expected word16").
+    index: int = field(metadata={"object_hook": word_hook(word16, "TxIx")})
 
     def __hash__(self):
         return hash(str(self.transaction_id) + str(self.index))
@@ -296,13 +306,37 @@ class MultiAsset(DictCBORSerializable):
         return super(self.__class__, self).to_shallow_primitive()
 
 
+def _check_quantities(
+    multi_asset: MultiAsset, check: Callable[[Any, str], int], what: str
+) -> MultiAsset:
+    for asset in multi_asset.values():
+        for quantity in asset.values():
+            check(quantity, what)
+    return multi_asset
+
+
+def _decode_output_multi_asset(value: Any) -> MultiAsset:
+    # Output quantities are Word64 (Mary Value.hs, "expected word").
+    return _check_quantities(
+        MultiAsset.from_primitive(value), word64, "Output asset quantity"
+    )
+
+
+def _decode_mint(value: Any) -> MultiAsset:
+    # Mint quantities are Int64 ("overflow when decoding mint field"), never bignums.
+    return _check_quantities(MultiAsset.from_primitive(value), int64, "Mint quantity")
+
+
 @typechecked
 @dataclass(repr=False)
 class Value(ArrayCBORSerializable):
-    coin: int = 0
+    coin: int = field(default=0, metadata={"object_hook": word_hook(word64, "Coin")})
     """Amount of ADA"""
 
-    multi_asset: MultiAsset = field(default_factory=MultiAsset)
+    multi_asset: MultiAsset = field(
+        default_factory=MultiAsset,
+        metadata={"object_hook": lambda v: _decode_output_multi_asset(v)},
+    )
     """Multi-assets associated with the UTxO"""
 
     def union(self, other: Union[Value, int]) -> Value:
@@ -441,11 +475,20 @@ class _ScriptRef(CBORSerializable):
         )
 
 
+def _decode_amount(value: Any) -> Union[int, Value]:
+    """value = coin / [coin, multiasset<positive_coin>]; coin is a Word64."""
+    if isinstance(value, (list, tuple, IndefiniteList)):
+        return Value.from_primitive(value)
+    return word64(value, "Coin")
+
+
 @dataclass(repr=False)
 class _TransactionOutputPostAlonzo(MapCBORSerializable):
     address: Address = field(metadata={"key": 0})
 
-    amount: Union[int, Value] = field(metadata={"key": 1})
+    amount: Union[int, Value] = field(
+        metadata={"key": 1, "object_hook": lambda v: _decode_amount(v)}
+    )
 
     datum: Optional[_DatumOption] = field(
         default=None, metadata={"key": 2, "optional": True}
@@ -469,7 +512,9 @@ class _TransactionOutputPostAlonzo(MapCBORSerializable):
 class _TransactionOutputLegacy(ArrayCBORSerializable):
     address: Address
 
-    amount: Union[int, Value]
+    amount: Union[int, Value] = field(
+        metadata={"object_hook": lambda v: _decode_amount(v)}
+    )
 
     datum_hash: Optional[DatumHash] = field(default=None, metadata={"optional": True})
 
@@ -586,6 +631,13 @@ class Withdrawals(DictCBORSerializable):
     VALUE_TYPE = int
 
 
+def _decode_withdrawals(value: Any) -> Withdrawals:
+    withdrawals = Withdrawals.from_primitive(value)
+    for amount in withdrawals.values():
+        word64(amount, "Withdrawal amount")
+    return withdrawals
+
+
 @dataclass(repr=False)
 class TransactionBody(MapCBORSerializable):
     inputs: Union[List[TransactionInput], OrderedSet[TransactionInput]] = field(
@@ -598,9 +650,14 @@ class TransactionBody(MapCBORSerializable):
         metadata={"key": 1, "object_hook": list_hook(TransactionOutput)},
     )
 
-    fee: int = field(default=0, metadata={"key": 2})
+    fee: int = field(
+        default=0, metadata={"key": 2, "object_hook": word_hook(word64, "Fee")}
+    )
 
-    ttl: Optional[int] = field(default=None, metadata={"key": 3, "optional": True})
+    ttl: Optional[int] = field(
+        default=None,
+        metadata={"key": 3, "optional": True, "object_hook": word_hook(word64, "TTL")},
+    )
 
     certificates: Optional[
         Union[List[Certificate], NonEmptyOrderedSet[Certificate]]
@@ -613,7 +670,12 @@ class TransactionBody(MapCBORSerializable):
     )
 
     withdraws: Optional[Withdrawals] = field(
-        default=None, metadata={"key": 5, "optional": True}
+        default=None,
+        metadata={
+            "key": 5,
+            "optional": True,
+            "object_hook": lambda v: _decode_withdrawals(v),
+        },
     )
 
     update: Any = field(default=None, metadata={"key": 6, "optional": True})
@@ -623,11 +685,16 @@ class TransactionBody(MapCBORSerializable):
     )
 
     validity_start: Optional[int] = field(
-        default=None, metadata={"key": 8, "optional": True}
+        default=None,
+        metadata={
+            "key": 8,
+            "optional": True,
+            "object_hook": word_hook(word64, "Validity interval start"),
+        },
     )
 
     mint: Optional[MultiAsset] = field(
-        default=None, metadata={"key": 9, "optional": True}
+        default=None, metadata={"key": 9, "optional": True, "object_hook": _decode_mint}
     )
 
     script_data_hash: Optional[ScriptDataHash] = field(
@@ -663,7 +730,12 @@ class TransactionBody(MapCBORSerializable):
     )
 
     total_collateral: Optional[int] = field(
-        default=None, metadata={"key": 17, "optional": True}
+        default=None,
+        metadata={
+            "key": 17,
+            "optional": True,
+            "object_hook": word_hook(word64, "Total collateral"),
+        },
     )
 
     reference_inputs: Optional[
@@ -685,11 +757,21 @@ class TransactionBody(MapCBORSerializable):
     )
 
     current_treasury_value: Optional[int] = field(
-        default=None, metadata={"key": 21, "optional": True}
+        default=None,
+        metadata={
+            "key": 21,
+            "optional": True,
+            "object_hook": word_hook(word64, "Current treasury value"),
+        },
     )
 
     donation: Optional[int] = field(
-        default=None, metadata={"key": 22, "optional": True}
+        default=None,
+        metadata={
+            "key": 22,
+            "optional": True,
+            "object_hook": word_hook(word64, "Donation"),
+        },
     )
 
     def validate(self):
