@@ -338,6 +338,9 @@ class DuplicateKeyMap:
 
     __slots__ = ("_pairs", "indefinite")
 
+    _pairs: tuple
+    indefinite: bool
+
     def __init__(self, pairs: Iterable[Any] = (), indefinite: bool = False):
         object.__setattr__(self, "_pairs", tuple((k, v) for k, v in pairs))
         object.__setattr__(self, "indefinite", bool(indefinite))
@@ -1367,7 +1370,7 @@ def _decode_item_with_duplicate_keys(
         ]
         return _hook_array(tuple(items) if immutable else items, argument is None)
     if major == 5:
-        pairs = []
+        pairs: List[typing.Tuple[Any, Any]] = []
         seen: set = set()
         repeated = False
         while (argument is None and data[offset] != 0xFF) or (
@@ -1395,7 +1398,7 @@ def _decode_item_with_duplicate_keys(
             return value
         if argument == 258:
             return _decode_ordered_set(value, immutable)
-        return CBORTag(argument, value)
+        return CBORTag(cast(int, argument), value)
     raise DeserializeException(  # pragma: no cover - cbor2 reported a map here
         f"Unexpected CBOR major type {major} holding a map at offset {start}"
     )
@@ -2691,7 +2694,7 @@ class DictCBORSerializable(CBORSerializable):
             DeserializeException: When the object could not be restored from primitives.
         """
         if type(value) is DuplicateKeyMap:
-            value = cls._resolve_duplicate_keys(value)
+            value = cls._resolve_duplicate_keys(cast(DuplicateKeyMap, value))
         restored = cls()
         for k, v in value.items():
             k = (
