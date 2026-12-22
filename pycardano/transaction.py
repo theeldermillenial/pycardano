@@ -41,7 +41,7 @@ from pycardano.hash import (
 from pycardano.metadata import AuxiliaryData
 from pycardano.nativescript import NativeScript
 from pycardano.network import Network
-from pycardano.plutus import Datum, PlutusScript, RawPlutusData
+from pycardano.plutus import Datum, PlutusScript, RawPlutusData, check_plutus_data
 from pycardano.serialization import (
     OSET,
     SET,
@@ -522,6 +522,10 @@ class _DatumOption(ArrayCBORSerializable):
                 raise DeserializeException("Inline datum must be tag 24 bytes")
             inline = check_bytes("Inline datum", values[1].value)
             v = loads(inline)
+            if decoding_cbor():
+                # ``makeBinaryData``: the bytes must decode as ``Data``
+                # (cardano-ledger-core ``Plutus/Data.hs:227-233``).
+                check_plutus_data(inline)
             if not isinstance(v, CBORTag):
                 return _DatumOption(v)
             datum = RawPlutusData.from_primitive(v)

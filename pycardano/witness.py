@@ -26,6 +26,8 @@ from pycardano.plutus import (
     PlutusV3Script,
     RawPlutusData,
     Redeemers,
+    check_plutus_data,
+    check_redeemers_data,
 )
 from pycardano.serialization import (
     SCRIPTS,
@@ -439,10 +441,14 @@ class TransactionWitnessSet(MapCBORSerializable):
                     spans=spans,
                 )
             elif key == 4 and self.plutus_data is not None:
+                # Every datum is ``Data`` (plutus-core ``decodeData``).
+                for datum_start, datum_end in spans.items(value_start):
+                    check_plutus_data(data, datum_start, datum_end)
                 self.plutus_data = _memoized_datums(
                     self.plutus_data, data, value_start, value_end, version, spans
                 )
             elif key == 5 and self.redeemer is not None:
+                check_redeemers_data(data, value_start)
                 self.redeemer = _memoized_redeemers(
                     self.redeemer, data, value_start, value_end, version
                 )
