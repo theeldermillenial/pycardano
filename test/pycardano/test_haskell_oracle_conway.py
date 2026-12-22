@@ -38,7 +38,6 @@ VECTORS = json.loads(VECTORS_FILE.read_text())["vectors"]
 # and URL bounds.
 
 PENDING_VERDICT = {
-    "valid: proposal update committee": 3,
     "valid: proposal new constitution": 3,
     "inputs duplicated in set": 7,
     "output pointer addr slot 2^40": 9,

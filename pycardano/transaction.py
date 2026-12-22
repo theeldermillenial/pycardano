@@ -74,15 +74,65 @@ _MAX_INT64 = (1 << 63) - 1
 _MIN_INT64 = -(1 << 63)
 
 
-@dataclass(repr=False)
+@dataclass(repr=False, init=False, eq=False, slots=True)
 class TransactionInput(ArrayCBORSerializable):
+    """A transaction input: ``TxIn !TxId !TxIx`` (cardano-ledger-core ``TxIn.hs``).
+
+    Immutable and slotted. Equality, hashing and ordering follow Haskell's derived
+    ``Eq``/``Ord``: by transaction id bytes, then by index.
+    """
+
     transaction_id: TransactionId
 
     # TxIx is a Word16 (cardano-ledger-core BaseTypes.hs; "expected word16").
     index: int = field(metadata={"object_hook": word_hook(word16, "TxIx")})
 
+    def __init__(self, transaction_id: TransactionId, index: int):
+        object.__setattr__(self, "transaction_id", transaction_id)
+        object.__setattr__(self, "index", index)
+
+    def __setattr__(self, name, value):
+        raise AttributeError("TransactionInput is immutable")
+
+    def __delattr__(self, name):
+        raise AttributeError("TransactionInput is immutable")
+
+    def __reduce__(self):
+        return (self.__class__, (self.transaction_id, self.index))
+
+    def _key(self):
+        return (self.transaction_id.payload, self.index)
+
     def __hash__(self):
-        return hash(str(self.transaction_id) + str(self.index))
+        return hash(self._key())
+
+    def __eq__(self, other):
+        if not isinstance(other, TransactionInput):
+            return NotImplemented
+        return self._key() == other._key()
+
+    def __lt__(self, other):
+        if not isinstance(other, TransactionInput):
+            return NotImplemented
+        return self._key() < other._key()
+
+    def __le__(self, other):
+        if not isinstance(other, TransactionInput):
+            return NotImplemented
+        return self._key() <= other._key()
+
+    def __gt__(self, other):
+        if not isinstance(other, TransactionInput):
+            return NotImplemented
+        return self._key() > other._key()
+
+    def __ge__(self, other):
+        if not isinstance(other, TransactionInput):
+            return NotImplemented
+        return self._key() >= other._key()
+
+    def __repr__(self):
+        return f"TransactionInput({self.transaction_id}#{self.index})"
 
 
 class AssetName(ConstrainedBytes):

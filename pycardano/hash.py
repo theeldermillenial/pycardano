@@ -61,6 +61,8 @@ class ConstrainedBytes(CBORSerializable):
 
     __slots__ = "_payload"
 
+    _payload: bytes
+
     MAX_SIZE = 32
     MIN_SIZE = 0
 
@@ -73,13 +75,46 @@ class ConstrainedBytes(CBORSerializable):
                 f"Invalid byte size: {len(payload)} for class {self.__class__}, "
                 f"expected size range: [{self.MIN_SIZE}, {self.MAX_SIZE}]"
             )
-        self._payload = payload
+        object.__setattr__(self, "_payload", payload)
+
+    def __setattr__(self, name, value):
+        # Hashes are values: immutable, as Haskell's are, so they are safe as dict
+        # keys and set members.
+        raise AttributeError(f"{self.__class__.__name__} is immutable")
+
+    def __delattr__(self, name):
+        raise AttributeError(f"{self.__class__.__name__} is immutable")
+
+    def __reduce__(self):
+        return (self.__class__, (self._payload,))
 
     def __bytes__(self):
         return self.payload
 
     def __hash__(self):
         return hash(self.payload)
+
+    # Haskell orders hashes by their bytes (``Ord`` of the underlying
+    # ``ShortByteString``), which is Python's ``bytes`` order.
+    def __lt__(self, other):
+        if not isinstance(other, ConstrainedBytes):
+            return NotImplemented
+        return self.payload < other.payload
+
+    def __le__(self, other):
+        if not isinstance(other, ConstrainedBytes):
+            return NotImplemented
+        return self.payload <= other.payload
+
+    def __gt__(self, other):
+        if not isinstance(other, ConstrainedBytes):
+            return NotImplemented
+        return self.payload > other.payload
+
+    def __ge__(self, other):
+        if not isinstance(other, ConstrainedBytes):
+            return NotImplemented
+        return self.payload >= other.payload
 
     @property
     def payload(self) -> bytes:

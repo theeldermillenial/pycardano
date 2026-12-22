@@ -107,6 +107,30 @@ class GovActionId(ArrayCBORSerializable):
     def __hash__(self):
         return hash((self.transaction_id, self.gov_action_index))
 
+    # ``GovActionId`` derives Ord on (transaction id, index).
+    def _haskell_ord_key(self):
+        return (self.transaction_id.payload, self.gov_action_index)
+
+    def __lt__(self, other):
+        if not isinstance(other, GovActionId):
+            return NotImplemented
+        return self._haskell_ord_key() < other._haskell_ord_key()
+
+    def __le__(self, other):
+        if not isinstance(other, GovActionId):
+            return NotImplemented
+        return self._haskell_ord_key() <= other._haskell_ord_key()
+
+    def __gt__(self, other):
+        if not isinstance(other, GovActionId):
+            return NotImplemented
+        return self._haskell_ord_key() > other._haskell_ord_key()
+
+    def __ge__(self, other):
+        if not isinstance(other, GovActionId):
+            return NotImplemented
+        return self._haskell_ord_key() >= other._haskell_ord_key()
+
     def __repr__(self):
         return f"{self.encode()}"
 
@@ -605,6 +629,34 @@ class Voter(ArrayCBORSerializable):
 
     def __hash__(self):
         return hash((self._CODE, self.credential))
+
+    def _haskell_ord_key(self):
+        # ``data Voter = CommitteeVoter (Credential ..) | DRepVoter (Credential ..) |
+        # StakePoolVoter (KeyHash ..)`` deriving Ord (Conway Procedures.hs). Inside
+        # each constructor, a script credential sorts before a key credential.
+        group = {0: 0, 1: 0, 2: 1, 3: 1, 4: 2}[self._CODE]
+        credential_rank = 0 if self._CODE in (1, 3) else 1
+        return (group, credential_rank, self.credential.payload)
+
+    def __lt__(self, other):
+        if not isinstance(other, Voter):
+            return NotImplemented
+        return self._haskell_ord_key() < other._haskell_ord_key()
+
+    def __le__(self, other):
+        if not isinstance(other, Voter):
+            return NotImplemented
+        return self._haskell_ord_key() <= other._haskell_ord_key()
+
+    def __gt__(self, other):
+        if not isinstance(other, Voter):
+            return NotImplemented
+        return self._haskell_ord_key() > other._haskell_ord_key()
+
+    def __ge__(self, other):
+        if not isinstance(other, Voter):
+            return NotImplemented
+        return self._haskell_ord_key() >= other._haskell_ord_key()
 
 
 class GovActionIdToVotingProcedure(DictCBORSerializable):

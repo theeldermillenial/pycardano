@@ -908,6 +908,11 @@ class CBORSerializable:
         does not refer to itself, which could cause infinite loops.
     """
 
+    # No instance dict at this level, so that subclasses which declare ``__slots__``
+    # (hashes, transaction inputs) are really slotted. Subclasses that do not
+    # declare ``__slots__`` still get a ``__dict__`` as before.
+    __slots__ = ()
+
     def to_shallow_primitive(self) -> Union[Primitive, CBORSerializable]:
         """
         Convert the instance to a CBOR primitive. If the primitive is a container, e.g. list, dict, the type of
@@ -1815,6 +1820,8 @@ class ArrayCBORSerializable(CBORSerializable):
         >>> Test2.from_cbor(cbor_hex) # doctest: +SKIP
         Test2(c='c', test1=Test1(a='a', b=None))
     """
+
+    __slots__ = ()
 
     def to_shallow_primitive(self) -> Primitive:
         """

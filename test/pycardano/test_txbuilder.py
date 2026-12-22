@@ -174,7 +174,7 @@ def test_tx_builder_with_potential_inputs(chain_context):
 
     for i in range(20):
         utxo = copy.deepcopy(utxos[0])
-        utxo.input.index = i + 100
+        utxo.input = TransactionInput(utxo.input.transaction_id, i + 100)
         tx_builder.potential_inputs.append(utxo)
 
     assert len(tx_builder.potential_inputs) > 1

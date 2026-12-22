@@ -107,7 +107,37 @@ class StakeCredential(ArrayCBORSerializable):
             raise DeserializeException(f"Invalid StakeCredential type {values[0]}")
 
     def __hash__(self):
-        return hash(self.to_cbor())
+        return hash((self._CODE, self.credential.payload))
+
+    def _haskell_ord_key(self):
+        # ``data Credential = ScriptHashObj .. | KeyHashObj ..`` deriving Ord
+        # (cardano-ledger-core Credential.hs): every script credential sorts before
+        # every key credential, then by hash bytes. Map and set encodings follow
+        # this order.
+        return (
+            0 if isinstance(self.credential, ScriptHash) else 1,
+            self.credential.payload,
+        )
+
+    def __lt__(self, other):
+        if not isinstance(other, StakeCredential):
+            return NotImplemented
+        return self._haskell_ord_key() < other._haskell_ord_key()
+
+    def __le__(self, other):
+        if not isinstance(other, StakeCredential):
+            return NotImplemented
+        return self._haskell_ord_key() <= other._haskell_ord_key()
+
+    def __gt__(self, other):
+        if not isinstance(other, StakeCredential):
+            return NotImplemented
+        return self._haskell_ord_key() > other._haskell_ord_key()
+
+    def __ge__(self, other):
+        if not isinstance(other, StakeCredential):
+            return NotImplemented
+        return self._haskell_ord_key() >= other._haskell_ord_key()
 
 
 class IdFormat(Enum):
@@ -155,6 +185,10 @@ class GovernanceCredential(StakeCredential):
 
     id_format: IdFormat = field(default=IdFormat.CIP129, compare=False)
     """Id format."""
+
+    # The dataclass decorator would otherwise set ``__hash__`` to None (it generates
+    # ``__eq__``), which made committee credentials unusable as dict keys.
+    __hash__ = StakeCredential.__hash__
 
     def __repr__(self):
         return f"{self.encode()}"
@@ -267,6 +301,8 @@ class DRepCredential(GovernanceCredential):
 
     governance_key_type: GovernanceKeyType = GovernanceKeyType.DREP
 
+    __hash__ = StakeCredential.__hash__
+
 
 @unique
 class DRepKind(Enum):
@@ -304,6 +340,40 @@ class DRep(ArrayCBORSerializable):
 
     def __repr__(self):
         return f"{self.encode()}"
+
+    def __hash__(self):
+        return hash(
+            (self.kind, None if self.credential is None else self.credential.payload)
+        )
+
+    def _haskell_ord_key(self):
+        # ``data DRep = DRepKeyHash | DRepScriptHash | DRepAlwaysAbstain |
+        # DRepAlwaysNoConfidence`` deriving Ord (cardano-ledger-core DRep.hs). The
+        # DRepKind values are in that constructor order.
+        return (
+            self.kind.value,
+            b"" if self.credential is None else self.credential.payload,
+        )
+
+    def __lt__(self, other):
+        if not isinstance(other, DRep):
+            return NotImplemented
+        return self._haskell_ord_key() < other._haskell_ord_key()
+
+    def __le__(self, other):
+        if not isinstance(other, DRep):
+            return NotImplemented
+        return self._haskell_ord_key() <= other._haskell_ord_key()
+
+    def __gt__(self, other):
+        if not isinstance(other, DRep):
+            return NotImplemented
+        return self._haskell_ord_key() > other._haskell_ord_key()
+
+    def __ge__(self, other):
+        if not isinstance(other, DRep):
+            return NotImplemented
+        return self._haskell_ord_key() >= other._haskell_ord_key()
 
     def __bytes__(self):
         if self.credential is not None:
