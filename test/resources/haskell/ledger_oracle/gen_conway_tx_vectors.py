@@ -1,0 +1,934 @@
+"""Build hand-made Conway transactions and record the Haskell ledger's verdict on each.
+
+Every vector is a full Conway transaction, built byte by byte so that exactly one
+thing differs from a valid baseline. The Haskell verdict comes from the ledger
+oracle of the vibe-node project (``infra/ledger-oracle``), a small program linked
+against the exact library set of cardano-node 11.2.4 (cardano-ledger-conway
+1.24.0.2). For each vector it runs ``decodeFullAnnotator`` of ``Tx TopTx ConwayEra``
+at protocol version 10 and, when Haskell accepts, returns the tx id computed over
+the original body bytes.
+
+The answers are written to ``conway_tx_decode.json`` next to this file. The test
+suite reads only that JSON, so running the tests needs no Docker and no oracle.
+
+Regenerate (needs Docker and the oracle image)::
+
+    python test/resources/haskell/ledger_oracle/gen_conway_tx_vectors.py
+
+Pass ``--check`` to compare the oracle's current answers with the committed file
+instead of rewriting it.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ORACLE_IMAGE = "vibe-node/ledger-oracle:11.2.4"
+PROTOCOL_VERSION = [10, 0]
+OUT = Path(__file__).with_name("conway_tx_decode.json")
+
+
+# --- CBOR building blocks ---------------------------------------------------------
+
+
+def h(major: int, v: int) -> bytes:
+    """A minimal CBOR head."""
+    if v < 24:
+        return bytes([major << 5 | v])
+    for ai, n in ((24, 1), (25, 2), (26, 4), (27, 8)):
+        if v < (1 << (8 * n)):
+            return bytes([major << 5 | ai]) + v.to_bytes(n, "big")
+    raise ValueError(v)
+
+
+def uint(v: int) -> bytes:
+    return h(0, v)
+
+
+def nint(v: int) -> bytes:
+    """A negative integer ``v`` (v < 0)."""
+    return h(1, -1 - v)
+
+
+def bs(b: bytes) -> bytes:
+    return h(2, len(b)) + b
+
+
+def text(s: str) -> bytes:
+    return h(3, len(s.encode())) + s.encode()
+
+
+def arr(*xs: bytes) -> bytes:
+    return h(4, len(xs)) + b"".join(xs)
+
+
+def mp(*kv: tuple) -> bytes:
+    return h(5, len(kv)) + b"".join(k + v for k, v in kv)
+
+
+def tag(t: int, x: bytes) -> bytes:
+    return h(6, t) + x
+
+
+def set258(*xs: bytes) -> bytes:
+    return tag(258, arr(*xs))
+
+
+def bignum(v: int) -> bytes:
+    """``v`` as a tag-2 positive bignum, whatever its size."""
+    n = max(1, (v.bit_length() + 7) // 8)
+    return tag(2, bs(v.to_bytes(n, "big")))
+
+
+def indef_map(*kv: tuple) -> bytes:
+    return b"\xbf" + b"".join(k + v for k, v in kv) + b"\xff"
+
+
+TRUE, FALSE, NULL = b"\xf5", b"\xf4", b"\xf6"
+
+TXID = bytes(range(32))
+VKEY = bytes([7]) * 32
+SIG = bytes([9]) * 64
+PKH = bytes([0xAB]) * 28
+H32 = bytes([0xCD]) * 32
+POLICY = bytes([0xCD]) * 28
+ADDR = bytes([0x61]) + PKH  # enterprise key address, mainnet
+REWARD = bytes([0xE1]) + PKH  # reward account, mainnet, key credential
+
+
+def txin(txid: bytes = TXID, ix: bytes = uint(0)) -> bytes:
+    return arr(bs(txid), ix)
+
+
+def out(addr: bytes = bs(ADDR), val: bytes = uint(2_000_000)) -> bytes:
+    return arr(addr, val)
+
+
+def body(*extra: tuple, inputs=None, outputs=None, fee=uint(200_000)) -> bytes:
+    kv = [
+        (uint(0), inputs or set258(txin())),
+        (uint(1), outputs or arr(out())),
+        (uint(2), fee),
+    ] + list(extra)
+    return mp(*kv)
+
+
+def wits(w: bytes = None, *extra: tuple) -> bytes:
+    return mp((uint(0), w or set258(arr(bs(VKEY), bs(SIG)))), *extra)
+
+
+def tx(
+    b: bytes = None, w: bytes = None, valid: bytes = TRUE, aux: bytes = NULL
+) -> bytes:
+    return arr(b or body(), w or wits(), valid, aux)
+
+
+def ptr_addr(vb: bytes) -> bytes:
+    return bytes([0x41]) + PKH + vb
+
+
+def varint(n: int) -> bytes:
+    o = [n & 0x7F]
+    n >>= 7
+    while n:
+        o.append(0x80 | (n & 0x7F))
+        n >>= 7
+    return bytes(reversed(o))
+
+
+CRED = arr(uint(0), bs(PKH))
+
+
+def certs(*cs: bytes) -> tuple:
+    return (uint(4), set258(*cs))
+
+
+def pool_reg(
+    relays: bytes = arr(),
+    meta: bytes = NULL,
+    operator: bytes = bs(PKH),
+    vrf: bytes = bs(H32),
+    margin: bytes = tag(30, arr(uint(1), uint(2))),
+    pledge: bytes = uint(0),
+    cost: bytes = uint(340_000_000),
+) -> bytes:
+    return arr(
+        uint(3),
+        operator,
+        vrf,
+        pledge,
+        cost,
+        margin,
+        bs(REWARD),
+        set258(bs(PKH)),
+        relays,
+        meta,
+    )
+
+
+def anchor(url: bytes = b"a", hsh: bytes = bs(H32)) -> bytes:
+    return arr(h(3, len(url)) + url, hsh)
+
+
+def gov_action_id(txid: bytes = bs(TXID), ix: bytes = uint(0)) -> bytes:
+    return arr(txid, ix)
+
+
+def proposal(action: bytes = arr(uint(6)), url: bytes = b"a", deposit=uint(100)):
+    return (uint(20), set258(arr(deposit, bs(REWARD), action, anchor(url))))
+
+
+def votes(voter: bytes = arr(uint(4), bs(PKH)), gaid: bytes = None, proc=None):
+    return (
+        uint(19),
+        mp((voter, mp((gaid or gov_action_id(), proc or arr(uint(1), NULL))))),
+    )
+
+
+def redeemers(ex_units: bytes = arr(uint(1), uint(1))) -> tuple:
+    # Conway map form: {[tag, index] => [data, ex_units]}
+    return (uint(5), mp((arr(uint(0), uint(0)), arr(uint(0), ex_units))))
+
+
+def vectors() -> dict:
+    from pycardano import Address  # only to spell the address as bech32 text
+
+    V = {}
+    V["baseline"] = tx()
+
+    # --- valid transactions that exercise each field (Haskell accepts them) ----------
+    SCRIPT_CRED = arr(uint(1), bs(PKH))
+    V["valid: ttl, validity start, aux data hash"] = tx(
+        body((uint(3), uint(1000)), (uint(7), bs(H32)), (uint(8), uint(10)))
+    )
+    V["valid: withdrawal"] = tx(body((uint(5), mp((bs(REWARD), uint(1_000_000))))))
+    V["valid: mint +1 and -1"] = tx(
+        body((uint(9), mp((bs(POLICY), mp((bs(b"a"), uint(1)), (bs(b"b"), nint(-1)))))))
+    )
+    V["valid: mint Int64 max"] = tx(
+        body((uint(9), mp((bs(POLICY), mp((bs(b"a"), uint((1 << 63) - 1)))))))
+    )
+    V["mint qty 2^63 (> Int64)"] = tx(
+        body((uint(9), mp((bs(POLICY), mp((bs(b"a"), uint(1 << 63)))))))
+    )
+    V["mint qty -2^63-1 (< Int64)"] = tx(
+        body((uint(9), mp((bs(POLICY), mp((bs(b"a"), nint(-(1 << 63) - 1)))))))
+    )
+    V["mint qty as bignum 1"] = tx(
+        body((uint(9), mp((bs(POLICY), mp((bs(b"a"), bignum(1)))))))
+    )
+    V["output multiasset qty as bignum 1"] = tx(
+        body(
+            outputs=arr(
+                out(
+                    val=arr(
+                        uint(2_000_000), mp((bs(POLICY), mp((bs(b"tok"), bignum(1)))))
+                    )
+                )
+            )
+        )
+    )
+    V["valid: output multiasset qty 2^64-1"] = tx(
+        body(
+            outputs=arr(
+                out(
+                    val=arr(
+                        uint(2_000_000),
+                        mp((bs(POLICY), mp((bs(b"tok"), uint((1 << 64) - 1))))),
+                    )
+                )
+            )
+        )
+    )
+    V["valid: script data hash, collateral, required signers"] = tx(
+        body(
+            (uint(11), bs(H32)),
+            (uint(13), set258(txin(ix=uint(1)))),
+            (uint(14), set258(bs(PKH))),
+        )
+    )
+    V["valid: network id, collateral return, total collateral, reference inputs"] = tx(
+        body(
+            (uint(15), uint(1)),
+            (uint(16), out()),
+            (uint(17), uint(5_000_000)),
+            (uint(18), set258(txin(ix=uint(2)))),
+        )
+    )
+    V["valid: treasury value and donation"] = tx(
+        body((uint(21), uint(10)), (uint(22), uint(5)))
+    )
+    V["valid: redeemer"] = tx(w=wits(None, redeemers()))
+    V["valid: output map form with datum hash"] = tx(
+        body(
+            outputs=arr(
+                mp(
+                    (uint(0), bs(ADDR)),
+                    (uint(1), uint(2_000_000)),
+                    (uint(2), arr(uint(0), bs(H32))),
+                )
+            )
+        )
+    )
+    V["valid: output legacy with datum hash"] = tx(
+        body(outputs=arr(arr(bs(ADDR), uint(2_000_000), bs(H32))))
+    )
+    V["valid: pool relays of every kind"] = tx(
+        body(
+            certs(
+                pool_reg(
+                    relays=arr(
+                        arr(uint(0), uint(3001), bs(b"\1\2\3\4"), NULL),
+                        arr(uint(0), NULL, NULL, bs(bytes(16))),
+                        arr(uint(1), uint(3001), text("relay.example")),
+                        arr(uint(1), NULL, text("relay.example")),
+                        arr(uint(2), text("example")),
+                    ),
+                    meta=arr(text("https://example"), bs(bytes(32))),
+                )
+            )
+        )
+    )
+    for code, cert in [
+        (0, arr(uint(0), CRED)),
+        (1, arr(uint(1), SCRIPT_CRED)),
+        (2, arr(uint(2), CRED, bs(PKH))),
+        (4, arr(uint(4), bs(PKH), uint(300))),
+        (7, arr(uint(7), CRED, uint(2_000_000))),
+        (8, arr(uint(8), CRED, uint(2_000_000))),
+        (9, arr(uint(9), CRED, arr(uint(0), bs(PKH)))),
+        (9, arr(uint(9), CRED, arr(uint(1), bs(PKH)))),
+        (9, arr(uint(9), CRED, arr(uint(2)))),
+        (9, arr(uint(9), CRED, arr(uint(3)))),
+        (10, arr(uint(10), CRED, bs(PKH), arr(uint(2)))),
+        (11, arr(uint(11), CRED, bs(PKH), uint(2_000_000))),
+        (12, arr(uint(12), CRED, arr(uint(3)), uint(2_000_000))),
+        (13, arr(uint(13), CRED, bs(PKH), arr(uint(0), bs(PKH)), uint(2_000_000))),
+        (14, arr(uint(14), CRED, SCRIPT_CRED)),
+        (15, arr(uint(15), CRED, NULL)),
+        (15, arr(uint(15), CRED, anchor())),
+        (16, arr(uint(16), CRED, uint(500_000_000), NULL)),
+        (16, arr(uint(16), SCRIPT_CRED, uint(500_000_000), anchor())),
+        (17, arr(uint(17), CRED, uint(500_000_000))),
+        (18, arr(uint(18), CRED, NULL)),
+        (18, arr(uint(18), CRED, anchor())),
+    ]:
+        V[f"valid: cert tag {code} {cert.hex()[-12:]}"] = tx(body(certs(cert)))
+    V["valid: two certs in a set"] = tx(
+        body(certs(arr(uint(0), CRED), arr(uint(0), SCRIPT_CRED)))
+    )
+    V["valid: proposal info action"] = tx(body(proposal()))
+    V["valid: proposal no confidence"] = tx(body(proposal(action=arr(uint(3), NULL))))
+    V["valid: proposal no confidence with prev id"] = tx(
+        body(proposal(action=arr(uint(3), gov_action_id())))
+    )
+    V["valid: proposal treasury withdrawals"] = tx(
+        body(proposal(action=arr(uint(2), mp((bs(REWARD), uint(1))), NULL)))
+    )
+    V["valid: proposal parameter change (min fee a)"] = tx(
+        body(proposal(action=arr(uint(0), NULL, mp((uint(0), uint(44))), NULL)))
+    )
+    V["valid: proposal update committee"] = tx(
+        body(
+            proposal(
+                action=arr(
+                    uint(4),
+                    NULL,
+                    set258(CRED),
+                    mp((SCRIPT_CRED, uint(100))),
+                    tag(30, arr(uint(2), uint(3))),
+                )
+            )
+        )
+    )
+    V["valid: proposal new constitution"] = tx(
+        body(proposal(action=arr(uint(5), NULL, arr(anchor(), NULL))))
+    )
+    for code, voter in enumerate([arr(uint(c), bs(PKH)) for c in range(5)]):
+        V[f"valid: vote by voter tag {code}"] = tx(body(votes(voter=voter)))
+    V["valid: vote with anchor"] = tx(body(votes(proc=arr(uint(0), anchor()))))
+
+    # --- witnesses: fixed-size bytes and record arity -------------------------------
+    V["vkey-wit sig 63 bytes (Dugite case)"] = tx(
+        w=wits(set258(arr(bs(VKEY), bs(SIG[:63]))))
+    )
+    V["vkey-wit sig 65 bytes"] = tx(w=wits(set258(arr(bs(VKEY), bs(SIG + b"\0")))))
+    V["vkey-wit sig empty"] = tx(w=wits(set258(arr(bs(VKEY), bs(b"")))))
+    V["vkey-wit vkey 31 bytes"] = tx(w=wits(set258(arr(bs(VKEY[:31]), bs(SIG)))))
+    V["vkey-wit vkey 33 bytes"] = tx(w=wits(set258(arr(bs(VKEY + b"\0"), bs(SIG)))))
+    V["vkey-wit vkey 64 bytes (extended)"] = tx(
+        w=wits(set258(arr(bs(VKEY + VKEY), bs(SIG))))
+    )
+    V["vkey-wit sig as text"] = tx(w=wits(set258(arr(bs(VKEY), text(SIG.hex())))))
+    V["vkey-wit vkey as text"] = tx(w=wits(set258(arr(text(VKEY.hex()), bs(SIG)))))
+    V["vkey-wit 3-element array"] = tx(w=wits(set258(arr(bs(VKEY), bs(SIG), uint(0)))))
+    V["vkey-wit 1-element array"] = tx(w=wits(set258(arr(bs(VKEY)))))
+    V["vkey-wit duplicated in set"] = tx(
+        w=wits(set258(arr(bs(VKEY), bs(SIG)), arr(bs(VKEY), bs(SIG))))
+    )
+
+    # --- inputs ---------------------------------------------------------------------
+    V["txin txid as hex text"] = tx(body(inputs=set258(arr(text(TXID.hex()), uint(0)))))
+    V["txin txid 31 bytes"] = tx(body(inputs=set258(txin(TXID[:31]))))
+    V["txin txid 33 bytes"] = tx(body(inputs=set258(txin(TXID + b"\0"))))
+    V["txin index 65535 (max Word16)"] = tx(body(inputs=set258(txin(ix=uint(65535)))))
+    V["txin index 65536 (> Word16)"] = tx(body(inputs=set258(txin(ix=uint(65536)))))
+    V["txin index -1"] = tx(body(inputs=set258(txin(ix=nint(-1)))))
+    V["txin index as bignum 0"] = tx(body(inputs=set258(txin(ix=bignum(0)))))
+    V["txin index true"] = tx(body(inputs=set258(txin(ix=TRUE))))
+    V["txin index non-minimal uint (190000)"] = tx(
+        body(inputs=set258(txin(ix=b"\x19\x00\x00")))
+    )
+    V["txin 3-element array"] = tx(body(inputs=set258(arr(bs(TXID), uint(0), uint(0)))))
+    V["txin 1-element array"] = tx(body(inputs=set258(arr(bs(TXID)))))
+    V["inputs duplicated in set"] = tx(body(inputs=set258(txin(), txin())))
+    V["inputs empty set"] = tx(body(inputs=set258()))
+    V["inputs untagged array"] = tx(body(inputs=arr(txin())))
+    V["inputs unsorted set"] = tx(
+        body(inputs=set258(txin(ix=uint(1)), txin(ix=uint(0))))
+    )
+    V["collateral txin index 65536"] = tx(
+        body((uint(13), set258(txin(ix=uint(65536)))))
+    )
+    V["reference input txid 31 bytes"] = tx(body((uint(18), set258(txin(TXID[:31])))))
+
+    # --- outputs --------------------------------------------------------------------
+    V["output address as bech32 text (bad checksum)"] = tx(
+        body(
+            outputs=arr(
+                out(
+                    addr=text(
+                        "addr1v84tk4tk4tk4tk4tk4tk4tk4tk4tk4tk4tk4tk4tk4tk4tkccl6hd"
+                    )
+                )
+            )
+        )
+    )
+    V["output address as valid bech32 text"] = tx(
+        body(outputs=arr(out(addr=text(Address.from_primitive(ADDR).encode()))))
+    )
+    V["output address as hex text"] = tx(body(outputs=arr(out(addr=text(ADDR.hex())))))
+    V["output addr network nibble 2"] = tx(
+        body(outputs=arr(out(addr=bs(bytes([0x62]) + PKH))))
+    )
+    V["output addr 1 trailing byte"] = tx(body(outputs=arr(out(addr=bs(ADDR + b"\0")))))
+    V["output addr 1 byte short"] = tx(body(outputs=arr(out(addr=bs(ADDR[:-1])))))
+    V["output addr header type 9"] = tx(
+        body(outputs=arr(out(addr=bs(bytes([0x91]) + PKH))))
+    )
+    V["output pointer addr slot 2^40"] = tx(
+        body(
+            outputs=arr(out(addr=bs(ptr_addr(varint(1 << 40) + varint(1) + varint(1)))))
+        )
+    )
+    V["output pointer addr dangling varint"] = tx(
+        body(
+            outputs=arr(
+                out(addr=bs(ptr_addr(varint(1) + varint(1) + varint(1) + b"\x81")))
+            )
+        )
+    )
+    V["output coin 2^64-1 (max Word64)"] = tx(
+        body(outputs=arr(out(val=uint((1 << 64) - 1))))
+    )
+    V["output coin 2^64 (> Word64, bignum)"] = tx(
+        body(outputs=arr(out(val=bignum(1 << 64))))
+    )
+    V["output coin as bignum 2000000"] = tx(
+        body(outputs=arr(out(val=bignum(2_000_000))))
+    )
+    V["output coin negative"] = tx(body(outputs=arr(out(val=nint(-5)))))
+    V["output value coin negative"] = tx(
+        body(
+            outputs=arr(
+                out(val=arr(nint(-5), mp((bs(POLICY), mp((bs(b"tok"), uint(1)))))))
+            )
+        )
+    )
+    V["output value coin 2^64"] = tx(
+        body(
+            outputs=arr(
+                out(
+                    val=arr(
+                        bignum(1 << 64), mp((bs(POLICY), mp((bs(b"tok"), uint(1)))))
+                    )
+                )
+            )
+        )
+    )
+    V["output map-form coin negative"] = tx(
+        body(outputs=arr(mp((uint(0), bs(ADDR)), (uint(1), nint(-5)))))
+    )
+    V["output multiasset zero qty"] = tx(
+        body(
+            outputs=arr(
+                out(
+                    val=arr(
+                        uint(2_000_000), mp((bs(POLICY), mp((bs(b"tok"), uint(0)))))
+                    )
+                )
+            )
+        )
+    )
+    V["output multiasset empty inner map"] = tx(
+        body(outputs=arr(out(val=arr(uint(2_000_000), mp((bs(POLICY), mp()))))))
+    )
+    V["output multiasset qty 2^64 (> Word64)"] = tx(
+        body(
+            outputs=arr(
+                out(
+                    val=arr(
+                        uint(2_000_000),
+                        mp((bs(POLICY), mp((bs(b"tok"), bignum(1 << 64))))),
+                    )
+                )
+            )
+        )
+    )
+    V["output asset name 32 bytes"] = tx(
+        body(
+            outputs=arr(
+                out(
+                    val=arr(
+                        uint(2_000_000), mp((bs(POLICY), mp((bs(b"x" * 32), uint(1)))))
+                    )
+                )
+            )
+        )
+    )
+    V["output asset name 33 bytes"] = tx(
+        body(
+            outputs=arr(
+                out(
+                    val=arr(
+                        uint(2_000_000), mp((bs(POLICY), mp((bs(b"x" * 33), uint(1)))))
+                    )
+                )
+            )
+        )
+    )
+    V["output asset name as text"] = tx(
+        body(
+            outputs=arr(
+                out(
+                    val=arr(
+                        uint(2_000_000), mp((bs(POLICY), mp((text("tok"), uint(1)))))
+                    )
+                )
+            )
+        )
+    )
+    V["output policy id 27 bytes"] = tx(
+        body(
+            outputs=arr(
+                out(
+                    val=arr(
+                        uint(2_000_000),
+                        mp((bs(POLICY[:27]), mp((bs(b"tok"), uint(1))))),
+                    )
+                )
+            )
+        )
+    )
+    V["output policy id as hex text"] = tx(
+        body(
+            outputs=arr(
+                out(
+                    val=arr(
+                        uint(2_000_000),
+                        mp((text(POLICY.hex()), mp((bs(b"tok"), uint(1))))),
+                    )
+                )
+            )
+        )
+    )
+    V["output value 3-element array"] = tx(
+        body(
+            outputs=arr(
+                out(
+                    val=arr(
+                        uint(2_000_000),
+                        mp((bs(POLICY), mp((bs(b"tok"), uint(1))))),
+                        uint(0),
+                    )
+                )
+            )
+        )
+    )
+    V["output legacy datum hash 31 bytes"] = tx(
+        body(outputs=arr(arr(bs(ADDR), uint(2_000_000), bs(H32[:31]))))
+    )
+    V["output legacy 4-element array"] = tx(
+        body(outputs=arr(arr(bs(ADDR), uint(2_000_000), bs(H32), uint(0))))
+    )
+    V["output map form, addr+value only"] = tx(
+        body(outputs=arr(mp((uint(0), bs(ADDR)), (uint(1), uint(2_000_000)))))
+    )
+    V["output map-form datum hash 31 bytes"] = tx(
+        body(
+            outputs=arr(
+                mp(
+                    (uint(0), bs(ADDR)),
+                    (uint(1), uint(2_000_000)),
+                    (uint(2), arr(uint(0), bs(H32[:31]))),
+                )
+            )
+        )
+    )
+    V["output map-form datum option 3-element array"] = tx(
+        body(
+            outputs=arr(
+                mp(
+                    (uint(0), bs(ADDR)),
+                    (uint(1), uint(2_000_000)),
+                    (uint(2), arr(uint(0), bs(H32), uint(0))),
+                )
+            )
+        )
+    )
+
+    # --- body integers --------------------------------------------------------------
+    V["fee non-minimal uint (1a000000c8)"] = tx(
+        body(fee=b"\x1a" + (200).to_bytes(4, "big"))
+    )
+    V["fee negative"] = tx(body(fee=nint(-1)))
+    V["fee as bignum"] = tx(body(fee=bignum(200_000)))
+    V["fee 2^64 (> Word64)"] = tx(body(fee=bignum(1 << 64)))
+    V["fee true"] = tx(body(fee=TRUE))
+    V["ttl 2^64-1 (max Word64)"] = tx(body((uint(3), uint((1 << 64) - 1))))
+    V["ttl as bignum tag 2"] = tx(body((uint(3), bignum(5))))
+    V["ttl > Word64"] = tx(body((uint(3), bignum(1 << 64))))
+    V["ttl negative"] = tx(body((uint(3), nint(-1))))
+    V["validity start negative"] = tx(body((uint(8), nint(-1))))
+    V["validity start > Word64"] = tx(body((uint(8), bignum(1 << 64))))
+    V["validity start as bignum"] = tx(body((uint(8), bignum(5))))
+    V["withdrawal amount negative"] = tx(body((uint(5), mp((bs(REWARD), nint(-1))))))
+    V["withdrawal amount > Word64"] = tx(
+        body((uint(5), mp((bs(REWARD), bignum(1 << 64)))))
+    )
+    V["withdrawal reward addr 28 bytes"] = tx(
+        body((uint(5), mp((bs(bytes([0xE1]) + PKH[:27]), uint(0)))))
+    )
+    V["withdrawal reward addr as text"] = tx(
+        body((uint(5), mp((text(REWARD.hex()), uint(0)))))
+    )
+    V["total collateral negative"] = tx(body((uint(17), nint(-1))))
+    V["total collateral > Word64"] = tx(body((uint(17), bignum(1 << 64))))
+    V["treasury value negative"] = tx(body((uint(21), nint(-1))))
+    V["donation negative"] = tx(body((uint(22), nint(-1))))
+    V["donation > Word64"] = tx(body((uint(22), bignum(1 << 64))))
+    V["network_id 2"] = tx(body((uint(15), uint(2))))
+
+    # --- body hashes ----------------------------------------------------------------
+    V["required signers 27-byte hash"] = tx(body((uint(14), set258(bs(PKH[:27])))))
+    V["required signers 29-byte hash"] = tx(body((uint(14), set258(bs(PKH + b"\0")))))
+    V["required signers hash as text"] = tx(body((uint(14), set258(text(PKH.hex())))))
+    V["aux data hash 31 bytes"] = tx(body((uint(7), bs(H32[:31]))))
+    V["script data hash 31 bytes"] = tx(body((uint(11), bs(H32[:31]))))
+    V["script data hash 33 bytes"] = tx(body((uint(11), bs(H32 + b"\0"))))
+    V["mint policy id 27 bytes"] = tx(
+        body((uint(9), mp((bs(POLICY[:27]), mp((bs(b"tok"), uint(1)))))))
+    )
+    V["mint asset name 33 bytes"] = tx(
+        body((uint(9), mp((bs(POLICY), mp((bs(b"x" * 33), uint(1)))))))
+    )
+
+    # --- body map framing (kept from the audit) -------------------------------------
+    V["body indefinite-length map"] = tx(
+        indef_map(
+            (uint(0), set258(txin())), (uint(1), arr(out())), (uint(2), uint(200_000))
+        )
+    )
+    V["body keys out of order"] = tx(
+        mp((uint(2), uint(200_000)), (uint(0), set258(txin())), (uint(1), arr(out())))
+    )
+    V["body duplicate fee key"] = tx(
+        mp(
+            (uint(0), set258(txin())),
+            (uint(1), arr(out())),
+            (uint(2), uint(1)),
+            (uint(2), uint(200_000)),
+        )
+    )
+    V["body unknown key 99"] = tx(body((uint(99), uint(0))))
+    V["body missing fee"] = tx(mp((uint(0), set258(txin())), (uint(1), arr(out()))))
+    V["outputs indefinite array"] = tx(body(outputs=b"\x9f" + out() + b"\xff"))
+
+    # --- tx envelope ----------------------------------------------------------------
+    V["is_valid as int 1"] = tx(valid=uint(1))
+    V["trailing byte after tx"] = tx() + b"\x00"
+    V["tx 5-element array"] = arr(body(), wits(), TRUE, NULL, NULL)
+    V["tx 3-element array (no is_valid)"] = arr(body(), wits(), NULL)
+
+    # --- redeemers ------------------------------------------------------------------
+    V["redeemer ex units Word64 max"] = tx(
+        w=wits(None, redeemers(arr(uint((1 << 64) - 1), uint((1 << 64) - 1))))
+    )
+    V["redeemer ex units mem negative"] = tx(
+        w=wits(None, redeemers(arr(nint(-1), uint(1))))
+    )
+    V["redeemer ex units steps > Word64"] = tx(
+        w=wits(None, redeemers(arr(uint(1), bignum(1 << 64))))
+    )
+    V["redeemer ex units as bignum"] = tx(
+        w=wits(None, redeemers(arr(bignum(1), uint(1))))
+    )
+    V["redeemer ex units 3-element array"] = tx(
+        w=wits(None, redeemers(arr(uint(1), uint(1), uint(1))))
+    )
+
+    # --- certificates ---------------------------------------------------------------
+    V["pool reg metadata hash 20 bytes"] = tx(
+        body(certs(pool_reg(meta=arr(text("a"), bs(bytes(20))))))
+    )
+    V["pool reg metadata hash 32 bytes"] = tx(
+        body(certs(pool_reg(meta=arr(text("a"), bs(bytes(32))))))
+    )
+    V["pool reg relay port 65535"] = tx(
+        body(certs(pool_reg(relays=arr(arr(uint(0), uint(65535), NULL, NULL)))))
+    )
+    V["pool reg relay port 70000"] = tx(
+        body(certs(pool_reg(relays=arr(arr(uint(0), uint(70000), NULL, NULL)))))
+    )
+    V["pool reg relay port -1"] = tx(
+        body(certs(pool_reg(relays=arr(arr(uint(0), nint(-1), NULL, NULL)))))
+    )
+    V["pool reg relay single host name port 70000"] = tx(
+        body(certs(pool_reg(relays=arr(arr(uint(1), uint(70000), text("a.b"))))))
+    )
+    V["pool reg relay ipv4 3 bytes"] = tx(
+        body(certs(pool_reg(relays=arr(arr(uint(0), NULL, bs(b"\1\2\3"), NULL)))))
+    )
+    V["pool reg relay 5-element single host addr"] = tx(
+        body(certs(pool_reg(relays=arr(arr(uint(0), NULL, NULL, NULL, NULL)))))
+    )
+    V["pool reg margin 3/2 (> 1)"] = tx(
+        body(certs(pool_reg(margin=tag(30, arr(uint(3), uint(2))))))
+    )
+    V["pool reg operator 27 bytes"] = tx(body(certs(pool_reg(operator=bs(PKH[:27])))))
+    V["pool reg vrf key hash 31 bytes"] = tx(body(certs(pool_reg(vrf=bs(H32[:31])))))
+    V["pool reg pledge negative"] = tx(body(certs(pool_reg(pledge=nint(-1)))))
+    V["pool reg cost > Word64"] = tx(body(certs(pool_reg(cost=bignum(1 << 64)))))
+    V["pool reg metadata 3-element array"] = tx(
+        body(certs(pool_reg(meta=arr(text("a"), bs(bytes(32)), uint(0)))))
+    )
+    V["pool retirement epoch negative"] = tx(
+        body(certs(arr(uint(4), bs(PKH), nint(-1))))
+    )
+    V["pool retirement 4-element array"] = tx(
+        body(certs(arr(uint(4), bs(PKH), uint(1), uint(0))))
+    )
+    V["stake reg (tag 0) 3-element array"] = tx(
+        body(certs(arr(uint(0), CRED, uint(0))))
+    )
+    V["stake deleg pool hash 27 bytes"] = tx(
+        body(certs(arr(uint(2), CRED, bs(PKH[:27]))))
+    )
+    V["vote deleg DRep [2, hash] (extra field)"] = tx(
+        body(certs(arr(uint(9), CRED, arr(uint(2), bs(PKH)))))
+    )
+    V["vote deleg DRep keyhash 27 bytes"] = tx(
+        body(certs(arr(uint(9), CRED, arr(uint(0), bs(PKH[:27])))))
+    )
+    V["vote deleg DRep [0] (missing hash)"] = tx(
+        body(certs(arr(uint(9), CRED, arr(uint(0)))))
+    )
+    V["reg cert credential 3-array"] = tx(
+        body(certs(arr(uint(7), arr(uint(0), bs(PKH), uint(0)), uint(2_000_000))))
+    )
+    V["reg cert credential 1-array"] = tx(
+        body(certs(arr(uint(7), arr(uint(0)), uint(2_000_000))))
+    )
+    V["reg cert credential hash 27 bytes"] = tx(
+        body(certs(arr(uint(7), arr(uint(0), bs(PKH[:27])), uint(2_000_000))))
+    )
+    V["reg cert credential hash as text"] = tx(
+        body(certs(arr(uint(7), arr(uint(0), text(PKH.hex())), uint(2_000_000))))
+    )
+    V["reg cert (tag 7) coin negative"] = tx(body(certs(arr(uint(7), CRED, nint(-1)))))
+    V["reg cert (tag 7) coin > Word64"] = tx(
+        body(certs(arr(uint(7), CRED, bignum(1 << 64))))
+    )
+    V["reg cert (tag 7) coin as bignum"] = tx(
+        body(certs(arr(uint(7), CRED, bignum(2_000_000))))
+    )
+    V["unreg cert (tag 8) refund negative"] = tx(
+        body(certs(arr(uint(8), CRED, nint(-1))))
+    )
+    V["reg drep (tag 16) deposit negative"] = tx(
+        body(certs(arr(uint(16), CRED, nint(-1), NULL)))
+    )
+    V["reg drep (tag 16) anchor hash 31 bytes"] = tx(
+        body(certs(arr(uint(16), CRED, uint(500), anchor(hsh=bs(H32[:31])))))
+    )
+    V["auth committee hot (tag 14) 4-element array"] = tx(
+        body(certs(arr(uint(14), CRED, CRED, uint(0))))
+    )
+    V["certs duplicated in set"] = tx(
+        body(
+            certs(
+                arr(uint(7), CRED, uint(2_000_000)), arr(uint(7), CRED, uint(2_000_000))
+            )
+        )
+    )
+
+    # --- governance -----------------------------------------------------------------
+    V["proposal anchor url 128 bytes"] = tx(body(proposal(url=b"a" * 128)))
+    V["proposal anchor url 129 bytes"] = tx(body(proposal(url=b"a" * 129)))
+    V["proposal anchor hash 31 bytes"] = tx(
+        body(
+            (
+                uint(20),
+                set258(
+                    arr(uint(100), bs(REWARD), arr(uint(6)), anchor(hsh=bs(H32[:31])))
+                ),
+            )
+        )
+    )
+    V["proposal anchor 3-element array"] = tx(
+        body(
+            (
+                uint(20),
+                set258(
+                    arr(
+                        uint(100),
+                        bs(REWARD),
+                        arr(uint(6)),
+                        arr(text("a"), bs(H32), uint(0)),
+                    )
+                ),
+            )
+        )
+    )
+    V["proposal 5-element array"] = tx(
+        body(
+            (
+                uint(20),
+                set258(arr(uint(100), bs(REWARD), arr(uint(6)), anchor(), uint(0))),
+            )
+        )
+    )
+    V["proposal deposit negative"] = tx(body(proposal(deposit=nint(-1))))
+    V["proposal info action [6, 0] (extra field)"] = tx(
+        body(proposal(action=arr(uint(6), uint(0))))
+    )
+    V["proposal HardFork to PV 11.0"] = tx(
+        body(proposal(action=arr(uint(1), NULL, arr(uint(11), uint(0)))))
+    )
+    V["voting procedures empty map"] = tx(body((uint(19), mp())))
+    V["vote gov action index 65535"] = tx(
+        body(votes(gaid=gov_action_id(ix=uint(65535))))
+    )
+    V["vote gov action index 65536"] = tx(
+        body(votes(gaid=gov_action_id(ix=uint(65536))))
+    )
+    V["vote gov action id 3-element array"] = tx(
+        body(votes(gaid=arr(bs(TXID), uint(0), uint(0))))
+    )
+    V["vote gov action txid 31 bytes"] = tx(
+        body(votes(gaid=gov_action_id(txid=bs(TXID[:31]))))
+    )
+    V["vote voter 3-element array"] = tx(
+        body(votes(voter=arr(uint(4), bs(PKH), uint(0))))
+    )
+    V["vote voter pool hash 27 bytes"] = tx(
+        body(votes(voter=arr(uint(4), bs(PKH[:27]))))
+    )
+    V["vote procedure 3-element array"] = tx(
+        body(votes(proc=arr(uint(1), NULL, uint(0))))
+    )
+    V["vote procedure anchor hash 31 bytes"] = tx(
+        body(votes(proc=arr(uint(1), anchor(hsh=bs(H32[:31])))))
+    )
+    return V
+
+
+def ask_oracle(raw: list) -> list:
+    reqs = [
+        json.dumps(
+            {
+                "id": i,
+                "op": "decode",
+                "kind": "tx",
+                "era": "conway",
+                "protocol_version": PROTOCOL_VERSION,
+                "cbor": r.hex(),
+            }
+        )
+        for i, r in enumerate(raw)
+    ]
+    p = subprocess.run(
+        ["docker", "run", "--rm", "-i", ORACLE_IMAGE, "serve"],
+        input="\n".join(reqs) + "\n",
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=True,
+    )
+    answers = {a["id"]: a for a in map(json.loads, p.stdout.splitlines())}
+    out = []
+    for i in range(len(raw)):
+        a = answers[i]
+        if "hash_from_original_bytes" not in a:
+            # The oracle could not answer (not a verdict): fail closed.
+            raise RuntimeError(f"oracle error on vector {i}: {a.get('error_text')}")
+        out.append(a)
+    return out
+
+
+def oracle_version() -> dict:
+    p = subprocess.run(
+        ["docker", "run", "--rm", ORACLE_IMAGE, "--version"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    )
+    return p.stdout.strip()
+
+
+def build() -> dict:
+    V = vectors()
+    answers = ask_oracle(list(V.values()))
+    return {
+        "oracle": {
+            "description": (
+                "vibe-node ledger oracle (infra/ledger-oracle), linked against the "
+                "cardano-node 11.2.4 library set; op decode, kind tx, era conway "
+                "(decodeFullAnnotator of Tx TopTx ConwayEra)"
+            ),
+            "protocol_version": PROTOCOL_VERSION,
+            "version": oracle_version(),
+        },
+        "vectors": [
+            {
+                "name": name,
+                "cbor": raw.hex(),
+                "haskell_ok": a["ok"],
+                "haskell_txid": a["hash_from_original_bytes"],
+                "haskell_error": a.get("error_text"),
+            }
+            for (name, raw), a in zip(V.items(), answers)
+        ],
+    }
+
+
+def main(argv: list) -> int:
+    data = build()
+    if "--check" in argv:
+        old = json.loads(OUT.read_text())
+        if old["vectors"] != data["vectors"]:
+            print("oracle answers differ from", OUT.name)
+            return 1
+        print("oracle answers match", OUT.name)
+        return 0
+    OUT.write_text(json.dumps(data, indent=1) + "\n")
+    print(f"wrote {len(data['vectors'])} vectors to {OUT.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

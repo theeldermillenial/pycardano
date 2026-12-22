@@ -7,6 +7,7 @@ from typing import Any, List, Optional, Type, Union
 
 from pprintpp import pformat
 
+from pycardano._strict import InvalidByteSizeException, check_arity, check_bytes
 from pycardano.key import ExtendedVerificationKey, VerificationKey
 from pycardano.nativescript import NativeScript
 from pycardano.plutus import PlutusV1Script, PlutusV2Script, PlutusV3Script, Redeemers
@@ -19,6 +20,9 @@ from pycardano.serialization import (
 )
 
 __all__ = ["VerificationKeyWitness", "TransactionWitnessSet"]
+
+ED25519_VKEY_SIZE = 32
+ED25519_SIGNATURE_SIZE = 64
 
 
 @dataclass(repr=False)
@@ -39,15 +43,40 @@ class VerificationKeyWitness(ArrayCBORSerializable):
         # key hash of the input address we are trying to spend.
         if isinstance(self.vkey, ExtendedVerificationKey):
             self.vkey = self.vkey.to_non_extended()
+        # Haskell decodes both with ``decodeFixedSized``: an Ed25519 key is exactly 32
+        # bytes and a signature exactly 64 ("PinnedSizedBytes 64: wrong length",
+        # cardano-ledger-core ``Keys/WitVKey.hs`` and ``Binary/Crypto.hs``). A witness
+        # with a 63- or 65-byte signature must not decode or be built.
+        if len(self.vkey.payload) != ED25519_VKEY_SIZE:
+            raise InvalidByteSizeException(
+                f"VerificationKeyWitness vkey: wrong length, expected "
+                f"{ED25519_VKEY_SIZE} bytes but got {len(self.vkey.payload)}"
+            )
+        if not isinstance(self.signature, bytes):
+            raise InvalidByteSizeException(
+                f"VerificationKeyWitness signature: expected bytes, got "
+                f"{type(self.signature).__name__}"
+            )
+        if len(self.signature) != ED25519_SIGNATURE_SIZE:
+            raise InvalidByteSizeException(
+                f"VerificationKeyWitness signature: wrong length, expected "
+                f"{ED25519_SIGNATURE_SIZE} bytes but got {len(self.signature)}"
+            )
 
     @classmethod
     @limit_primitive_type(list, tuple)
     def from_primitive(
         cls: Type[VerificationKeyWitness], values: Union[list, tuple]
     ) -> VerificationKeyWitness:
+        # ``decodeRecordNamed "WitVKey" (const 2)``: exactly [vkey, signature].
+        check_arity("WitVKey", values, 2)
         return cls(
-            vkey=VerificationKey.from_primitive(values[0]),
-            signature=values[1],
+            vkey=VerificationKey.from_primitive(
+                check_bytes("WitVKey vkey", values[0], ED25519_VKEY_SIZE)
+            ),
+            signature=check_bytes(
+                "WitVKey signature", values[1], ED25519_SIGNATURE_SIZE
+            ),
         )
 
     def to_shallow_primitive(self) -> Union[list, tuple]:

@@ -2,6 +2,7 @@
 
 from typing import Type, TypeVar, Union
 
+from pycardano._strict import InvalidByteSizeException
 from pycardano.serialization import CBORSerializable, limit_primitive_type
 
 __all__ = [
@@ -62,10 +63,14 @@ class ConstrainedBytes(CBORSerializable):
     MIN_SIZE = 0
 
     def __init__(self, payload: bytes):
-        assert self.MIN_SIZE <= len(payload) <= self.MAX_SIZE, (
-            f"Invalid byte size: {len(payload)} for class {self.__class__}, "
-            f"expected size range: [{self.MIN_SIZE}, {self.MAX_SIZE}]"
-        )
+        # A real check, not an ``assert``: ``python -O`` strips asserts, and a hash of
+        # the wrong size must be refused in every build (Haskell ``decodeHash``:
+        # "Number of bytes mismatch").
+        if not self.MIN_SIZE <= len(payload) <= self.MAX_SIZE:
+            raise InvalidByteSizeException(
+                f"Invalid byte size: {len(payload)} for class {self.__class__}, "
+                f"expected size range: [{self.MIN_SIZE}, {self.MAX_SIZE}]"
+            )
         self._payload = payload
 
     def __bytes__(self):
