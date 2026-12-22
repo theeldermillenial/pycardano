@@ -21,8 +21,9 @@ Haskell references (cardano-ledger, as linked by cardano-node 11.2.4):
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Callable
+from typing import Any, Callable, Iterator, Optional
 
 from pycardano.exception import DeserializeException, InvalidDataException
 
@@ -30,6 +31,9 @@ __all__ = [
     "InvalidByteSizeException",
     "BigNum",
     "decoding_cbor",
+    "DEFAULT_DECODE_PROTOCOL_VERSION",
+    "decoding_protocol_version",
+    "decode_context",
     "check_arity",
     "check_tag",
     "check_bytes",
@@ -93,6 +97,80 @@ def decoding_cbor() -> bool:
     says ``bytes``.
     """
     return _DECODING_CBOR.get()
+
+
+# --- Protocol version of the decoder (audit fix 13) -------------------------------
+#
+# Haskell decodes with a ``Version`` and gates rules on it with
+# ``ifDecoderVersionAtLeast`` (cardano-ledger-binary ``Decoding/Decoder.hs``). The
+# node always decodes an era's transactions at that era's ``eraProtVerLow``
+# (ouroboros-consensus ``Shelley/Ledger/Block.hs``, ``eraDecoder @era``): 2 for
+# Shelley, 3 Allegra, 4 Mary, 5 Alonzo, 7 Babbage, 9 Conway. Every gate below 12
+# that pycardano applies is at version 9, the start of Conway.
+#
+# pycardano has one ``TransactionBody`` and one ``TransactionWitnessSet`` for every
+# era. Some Conway rules are not version gates but belong to the Conway decoders
+# themselves (the non-empty field guards of ``ConwayTxBodyRaw``, ``OSet`` for
+# certificates). pycardano applies those from version 9 on, which selects exactly
+# the Conway decoders for real chain data, since Conway decodes at 9 and every
+# earlier era below 9.
+
+DEFAULT_DECODE_PROTOCOL_VERSION = 9
+"""The major protocol version ``from_cbor`` decodes with when none is given:
+Conway's ``eraProtVerLow``, the version the node decodes Conway transactions at."""
+
+MIN_DECODE_PROTOCOL_VERSION = 2
+MAX_DECODE_PROTOCOL_VERSION = 11
+"""Version 12 is Dijkstra, whose decoders (no duplicate witnesses, no list-form
+redeemers, ...) pycardano does not implement."""
+
+_DECODE_PROTOCOL_VERSION: ContextVar[int] = ContextVar(
+    "pycardano_decode_protocol_version", default=DEFAULT_DECODE_PROTOCOL_VERSION
+)
+
+
+def decoding_protocol_version() -> int:
+    """The major protocol version of the current CBOR decode."""
+    return _DECODE_PROTOCOL_VERSION.get()
+
+
+def check_protocol_version(protocol_version: Any) -> int:
+    if (
+        type(protocol_version) is not int
+        or not MIN_DECODE_PROTOCOL_VERSION
+        <= protocol_version
+        <= MAX_DECODE_PROTOCOL_VERSION
+    ):
+        raise ValueError(
+            f"No decoder for protocol version {protocol_version!r}: pycardano decodes "
+            f"major versions {MIN_DECODE_PROTOCOL_VERSION} to "
+            f"{MAX_DECODE_PROTOCOL_VERSION}"
+        )
+    return protocol_version
+
+
+@contextmanager
+def decode_context(protocol_version: Optional[int] = None) -> Iterator[int]:
+    """Run ``from_primitive`` calls as a CBOR decode at ``protocol_version``.
+
+    ``from_cbor`` enters this context itself. Code that decodes CBOR with
+    :func:`pycardano.serialization.loads` and then calls ``from_primitive`` can enter
+    it to get the same rules. Without a version, the version of the enclosing context
+    is kept (9 outside of any), so ``with decode_context(7): Transaction.load(path)``
+    decodes at version 7.
+    """
+    version = (
+        _DECODE_PROTOCOL_VERSION.get()
+        if protocol_version is None
+        else check_protocol_version(protocol_version)
+    )
+    token = _DECODING_CBOR.set(True)
+    version_token = _DECODE_PROTOCOL_VERSION.set(version)
+    try:
+        yield version
+    finally:
+        _DECODE_PROTOCOL_VERSION.reset(version_token)
+        _DECODING_CBOR.reset(token)
 
 
 def check_arity(name: str, values: Any, low: int, high: int = -1) -> None:
