@@ -8,7 +8,9 @@ against the exact library set of cardano-node 11.2.4 (cardano-ledger-conway
 at protocol version 10 and, when Haskell accepts, returns the tx id computed over
 the original body bytes. The stage-2 vectors (names starting with ``s2``) may name
 another era and protocol version (Babbage at 7, for the rules before version 9);
-for the accepted ones the oracle also decodes the witness set (kind ``witnesses``)
+the stage-3 vectors (``s3``) cover governance actions, addresses, pool registrations
+and bootstrap witnesses, Conway at 10 or Babbage at 7. For the accepted stage-2 and
+stage-3 vectors the oracle also decodes the witness set (kind ``witnesses``)
 and the auxiliary data (kind ``auxdata``) and returns their hashes over the
 original bytes, and the expected datum and native script hashes are computed from
 the vector's own bytes.
@@ -1118,6 +1120,524 @@ def stage2_vectors() -> dict:
     return V
 
 
+# --- stage 3: governance actions, addresses, pool registration, bootstrap witnesses -
+
+SCRIPT_REWARD = bytes([0xF0]) + PKH  # reward account, testnet, script credential
+EURO = "\u20ac".encode()  # 3 UTF-8 bytes
+
+
+def ratio(n: bytes, d: bytes) -> bytes:
+    return tag(30, arr(n, d))
+
+
+def pool_cert(
+    reward: bytes = bs(REWARD),
+    owners: bytes = set258(bs(PKH)),
+    relays: bytes = arr(),
+    meta: bytes = NULL,
+    margin: bytes = ratio(uint(1), uint(2)),
+    tagged: bool = True,
+) -> tuple:
+    # Before version 9 the certificates are a plain list (no set tag).
+    return (certs if tagged else lambda c: (uint(4), arr(c)))(
+        arr(
+            uint(3),
+            bs(PKH),
+            bs(H32),
+            uint(0),
+            uint(340_000_000),
+            margin,
+            reward,
+            owners,
+            relays,
+            meta,
+        )
+    )
+
+
+def gov(action: bytes, reward: bytes = bs(REWARD), url: bytes = b"a") -> tuple:
+    return (uint(20), set258(arr(uint(100), reward, action, anchor(url))))
+
+
+def hard_fork(version: bytes) -> bytes:
+    return arr(uint(1), NULL, version)
+
+
+def param_change(update: bytes) -> bytes:
+    return arr(uint(0), NULL, update, NULL)
+
+
+def update_committee(
+    remove: bytes = set258(), add: bytes = mp(), quorum: bytes = None
+) -> bytes:
+    return arr(uint(4), NULL, remove, add, quorum or ratio(uint(2), uint(3)))
+
+
+def bootstrap_wits(*ws: bytes) -> bytes:
+    return wits(None, (uint(2), set258(*ws)))
+
+
+def bootstrap(
+    vkey: bytes = bs(VKEY),
+    sig: bytes = bs(SIG),
+    chain_code: bytes = bs(bytes(32)),
+    attributes: bytes = bs(b"\xa0"),
+) -> bytes:
+    return arr(vkey, sig, chain_code, attributes)
+
+
+def stage3_vectors() -> dict:
+    V = {}
+
+    # Fix 3: governance actions.
+    for major, minor in ((9, 0), (10, 0), (11, 0), (12, 0), (13, 0), (0, 0)):
+        V[f"s3 HardFork to PV {major}.{minor}"] = (
+            tx(body(gov(hard_fork(arr(uint(major), uint(minor)))))),
+            CONWAY,
+        )
+    V["s3 HardFork minor 2^32 - 1"] = (
+        tx(body(gov(hard_fork(arr(uint(11), uint((1 << 32) - 1)))))),
+        CONWAY,
+    )
+    V["s3 HardFork minor 2^32"] = (
+        tx(body(gov(hard_fork(arr(uint(11), uint(1 << 32)))))),
+        CONWAY,
+    )
+    V["s3 HardFork version 3-element array"] = (
+        tx(body(gov(hard_fork(arr(uint(11), uint(0), uint(0)))))),
+        CONWAY,
+    )
+    V["s3 HardFork with previous action id"] = (
+        tx(body(gov(arr(uint(1), gov_action_id(), arr(uint(11), uint(0)))))),
+        CONWAY,
+    )
+    V["s3 NewConstitution with guardrails script"] = (
+        tx(body(gov(arr(uint(5), NULL, arr(anchor(), bs(PKH)))))),
+        CONWAY,
+    )
+    V["s3 NewConstitution 3-element constitution"] = (
+        tx(body(gov(arr(uint(5), NULL, arr(anchor(), NULL, NULL))))),
+        CONWAY,
+    )
+    V["s3 NewConstitution script hash 27 bytes"] = (
+        tx(body(gov(arr(uint(5), NULL, arr(anchor(), bs(PKH[:27])))))),
+        CONWAY,
+    )
+    V["s3 NewConstitution anchor url 129 bytes"] = (
+        tx(body(gov(arr(uint(5), NULL, arr(anchor(b"a" * 129), NULL))))),
+        CONWAY,
+    )
+    V["s3 ParameterChange cost models"] = (
+        tx(
+            body(
+                gov(
+                    param_change(
+                        mp((uint(18), mp((uint(0), arr(uint(1), nint(-2), uint(3))))))
+                    )
+                )
+            )
+        ),
+        CONWAY,
+    )
+    V["s3 ParameterChange cost models unknown language 5, indefinite list"] = (
+        tx(body(gov(param_change(mp((uint(18), mp((uint(5), b"\x9f\x01\xff")))))))),
+        CONWAY,
+    )
+    V["s3 ParameterChange cost models language 256"] = (
+        tx(body(gov(param_change(mp((uint(18), mp((uint(256), arr(uint(1)))))))))),
+        CONWAY,
+    )
+    V["s3 ParameterChange cost model parameter 2^63"] = (
+        tx(body(gov(param_change(mp((uint(18), mp((uint(0), arr(uint(1 << 63)))))))))),
+        CONWAY,
+    )
+    V["s3 ParameterChange cost model parameter as bignum"] = (
+        tx(body(gov(param_change(mp((uint(18), mp((uint(0), arr(bignum(1)))))))))),
+        CONWAY,
+    )
+    V["s3 ParameterChange empty update"] = (tx(body(gov(param_change(mp())))), CONWAY)
+    V["s3 ParameterChange key 14 (protocol version)"] = (
+        tx(body(gov(param_change(mp((uint(14), arr(uint(11), uint(0)))))))),
+        CONWAY,
+    )
+    V["s3 ParameterChange max header size 65536"] = (
+        tx(body(gov(param_change(mp((uint(4), uint(65536))))))),
+        CONWAY,
+    )
+    V["s3 ParameterChange max tx size 2^32"] = (
+        tx(body(gov(param_change(mp((uint(3), uint(1 << 32))))))),
+        CONWAY,
+    )
+    V["s3 ParameterChange key deposit 2^64 - 1"] = (
+        tx(body(gov(param_change(mp((uint(5), uint((1 << 64) - 1))))))),
+        CONWAY,
+    )
+    V["s3 ParameterChange rho 3/2"] = (
+        tx(body(gov(param_change(mp((uint(10), ratio(uint(3), uint(2)))))))),
+        CONWAY,
+    )
+    V["s3 ParameterChange a0 3/2"] = (
+        tx(body(gov(param_change(mp((uint(9), ratio(uint(3), uint(2)))))))),
+        CONWAY,
+    )
+    V["s3 ParameterChange a0 negative"] = (
+        tx(body(gov(param_change(mp((uint(9), ratio(nint(-1), uint(2)))))))),
+        CONWAY,
+    )
+    V["s3 ParameterChange prices 2/1 and 1/3"] = (
+        tx(
+            body(
+                gov(
+                    param_change(
+                        mp(
+                            (
+                                uint(19),
+                                arr(ratio(uint(2), uint(1)), ratio(uint(1), uint(3))),
+                            )
+                        )
+                    )
+                )
+            )
+        ),
+        CONWAY,
+    )
+    V["s3 ParameterChange pool threshold 3/2"] = (
+        tx(
+            body(
+                gov(
+                    param_change(
+                        mp(
+                            (
+                                uint(25),
+                                arr(
+                                    *[ratio(uint(1), uint(2))] * 4,
+                                    ratio(uint(3), uint(2)),
+                                ),
+                            )
+                        )
+                    )
+                )
+            )
+        ),
+        CONWAY,
+    )
+    V["s3 ParameterChange committee term limit 2^32"] = (
+        tx(body(gov(param_change(mp((uint(28), uint(1 << 32))))))),
+        CONWAY,
+    )
+    V["s3 UpdateCommittee"] = (
+        tx(body(gov(update_committee(set258(CRED), mp((CRED, uint(500))))))),
+        CONWAY,
+    )
+    V["s3 UpdateCommittee quorum 3/2"] = (
+        tx(body(gov(update_committee(quorum=ratio(uint(3), uint(2)))))),
+        CONWAY,
+    )
+    V["s3 UpdateCommittee expiry epoch 2^64"] = (
+        tx(body(gov(update_committee(add=mp((CRED, bignum(1 << 64))))))),
+        CONWAY,
+    )
+    V["s3 UpdateCommittee removal duplicated"] = (
+        tx(body(gov(update_committee(remove=set258(CRED, CRED))))),
+        CONWAY,
+    )
+    V["s3 TreasuryWithdrawals"] = (
+        tx(body(gov(arr(uint(2), mp((bs(REWARD), uint(5))), NULL)))),
+        CONWAY,
+    )
+    V["s3 TreasuryWithdrawals account 28 bytes"] = (
+        tx(body(gov(arr(uint(2), mp((bs(REWARD[:28]), uint(5))), NULL)))),
+        CONWAY,
+    )
+    V["s3 TreasuryWithdrawals amount negative"] = (
+        tx(body(gov(arr(uint(2), mp((bs(REWARD), nint(-1))), NULL)))),
+        CONWAY,
+    )
+    V["s3 proposal return account 28 bytes"] = (
+        tx(body(gov(arr(uint(6)), reward=bs(REWARD[:28])))),
+        CONWAY,
+    )
+    V["s3 proposal return account script, testnet"] = (
+        tx(body(gov(arr(uint(6)), reward=bs(SCRIPT_REWARD)))),
+        CONWAY,
+    )
+    V["s3 proposal return account enterprise header"] = (
+        tx(body(gov(arr(uint(6)), reward=bs(ADDR)))),
+        CONWAY,
+    )
+    V["s3 proposal unknown action 7"] = (tx(body(gov(arr(uint(7))))), CONWAY)
+
+    # Fix 9: addresses.
+    def ptr_out(vb: bytes) -> bytes:
+        return arr(out(addr=bs(ptr_addr(vb))))
+
+    for name, vb in (
+        ("slot 2^32 - 1", varint((1 << 32) - 1) + varint(1) + varint(1)),
+        ("slot 2^32", varint(1 << 32) + varint(1) + varint(1)),
+        ("tx index 65535", varint(1) + varint(65535) + varint(1)),
+        ("tx index 65536", varint(1) + varint(65536) + varint(1)),
+        ("cert index 65536", varint(1) + varint(1) + varint(65536)),
+        ("slot with leading zero group", b"\x80\x01" + varint(1) + varint(1)),
+        ("slot 6 groups", b"\x80" * 5 + b"\x01" + varint(1) + varint(1)),
+        ("trailing byte", varint(1) + varint(1) + varint(1) + b"\x00"),
+        ("missing cert index", varint(1) + varint(1)),
+    ):
+        V[f"s3 pointer address {name}"] = (tx(body(outputs=ptr_out(vb))), CONWAY)
+    for name, vb in (
+        ("slot 2^40", varint(1 << 40) + varint(1) + varint(1)),
+        ("tx index 65536", varint(1) + varint(65536) + varint(1)),
+        ("slot 2^70 (Word64 wraps)", varint(1 << 70) + varint(1) + varint(1)),
+        ("dangling varint", varint(1) + varint(1) + varint(1) + b"\x81"),
+        ("trailing byte", varint(1) + varint(1) + varint(1) + b"\x00"),
+    ):
+        V[f"s3 babbage pointer address {name}"] = (
+            tx(body(outputs=ptr_out(vb), inputs=arr(txin())), untagged_wits()),
+            BABBAGE,
+        )
+    V["s3 output reward address"] = (
+        tx(body(outputs=arr(out(addr=bs(REWARD))))),
+        CONWAY,
+    )
+    V["s3 output address network 2"] = (
+        tx(body(outputs=arr(out(addr=bs(bytes([0x62]) + PKH))))),
+        CONWAY,
+    )
+    V["s3 output base address script/script"] = (
+        tx(body(outputs=arr(out(addr=bs(bytes([0x31]) + PKH + PKH))))),
+        CONWAY,
+    )
+    V["s3 output base address 1 byte short"] = (
+        tx(body(outputs=arr(out(addr=bs(bytes([0x01]) + PKH + PKH[:27]))))),
+        CONWAY,
+    )
+    V["s3 withdrawal account script, testnet"] = (
+        tx(body((uint(5), mp((bs(SCRIPT_REWARD), uint(1)))))),
+        CONWAY,
+    )
+    V["s3 withdrawal account network 2"] = (
+        tx(body((uint(5), mp((bs(bytes([0xE2]) + PKH), uint(1)))))),
+        CONWAY,
+    )
+    V["s3 withdrawal account 30 bytes"] = (
+        tx(body((uint(5), mp((bs(REWARD + b"\x00"), uint(1)))))),
+        CONWAY,
+    )
+    V["s3 withdrawal enterprise address"] = (
+        tx(body((uint(5), mp((bs(ADDR), uint(1)))))),
+        CONWAY,
+    )
+
+    # Fix 10: pool registration and URL bounds.
+    V["s3 pool reg baseline"] = (tx(body(pool_cert())), CONWAY)
+    V["s3 pool reg reward account enterprise header"] = (
+        tx(body(pool_cert(reward=bs(ADDR)))),
+        CONWAY,
+    )
+    V["s3 pool reg reward account 28 bytes"] = (
+        tx(body(pool_cert(reward=bs(REWARD[:28])))),
+        CONWAY,
+    )
+    for name, margin in (
+        ("0/1", ratio(uint(0), uint(1))),
+        ("1/1", ratio(uint(1), uint(1))),
+        ("2/4 (not reduced)", ratio(uint(2), uint(4))),
+        ("-1/-2", ratio(nint(-1), nint(-2))),
+        ("2^64/2^65 as bignums", ratio(bignum(1 << 64), bignum(1 << 65))),
+        ("(2^64)/(2^64 + 1)", ratio(bignum(1 << 64), bignum((1 << 64) + 1))),
+        ("-1/2", ratio(nint(-1), uint(2))),
+        ("1/0", ratio(uint(1), uint(0))),
+        ("untagged [1, 2]", arr(uint(1), uint(2))),
+        ("indefinite [1, 2]", tag(30, b"\x9f\x01\x02\xff")),
+    ):
+        V[f"s3 pool reg margin {name}"] = (tx(body(pool_cert(margin=margin))), CONWAY)
+    V["s3 pool reg owners duplicated"] = (
+        tx(body(pool_cert(owners=set258(bs(PKH), bs(PKH))))),
+        CONWAY,
+    )
+    V["s3 pool reg owners untagged, empty"] = (
+        tx(body(pool_cert(owners=arr()))),
+        CONWAY,
+    )
+    V["s3 pool reg relays null"] = (tx(body(pool_cert(relays=NULL))), CONWAY)
+    V["s3 pool reg relays tagged set"] = (
+        tx(body(pool_cert(relays=set258(arr(uint(2), text("a.b")))))),
+        CONWAY,
+    )
+    V["s3 pool reg metadata url 128 bytes"] = (
+        tx(body(pool_cert(meta=arr(text("a" * 128), bs(bytes(32)))))),
+        CONWAY,
+    )
+    V["s3 pool reg metadata url 129 bytes"] = (
+        tx(body(pool_cert(meta=arr(text("a" * 129), bs(bytes(32)))))),
+        CONWAY,
+    )
+    V["s3 pool reg metadata url as bytes"] = (
+        tx(body(pool_cert(meta=arr(bs(b"a"), bs(bytes(32)))))),
+        CONWAY,
+    )
+    V["s3 pool reg metadata hash 33 bytes"] = (
+        tx(body(pool_cert(meta=arr(text("a"), bs(bytes(33)))))),
+        CONWAY,
+    )
+    for name, dns in (
+        ("single host name dns 128 bytes", arr(uint(1), NULL, text("a" * 128))),
+        ("single host name dns 129 bytes", arr(uint(1), NULL, text("a" * 129))),
+        ("single host name dns null", arr(uint(1), uint(1), NULL)),
+        ("multi host name dns 129 bytes", arr(uint(2), text("a" * 129))),
+        ("multi host name dns as bytes", arr(uint(2), bs(b"a"))),
+        ("ipv6 15 bytes", arr(uint(0), NULL, NULL, bs(bytes(15)))),
+        ("ipv4 5 bytes", arr(uint(0), NULL, bs(bytes(5)), NULL)),
+    ):
+        V[f"s3 pool reg relay {name}"] = (
+            tx(body(pool_cert(relays=arr(dns)))),
+            CONWAY,
+        )
+    V["s3 pool reg nested parameters"] = (
+        tx(
+            body(
+                certs(
+                    arr(
+                        uint(3),
+                        arr(
+                            bs(PKH),
+                            bs(H32),
+                            uint(0),
+                            uint(340_000_000),
+                            ratio(uint(1), uint(2)),
+                            bs(REWARD),
+                            set258(bs(PKH)),
+                            arr(),
+                            NULL,
+                        ),
+                    )
+                )
+            )
+        ),
+        CONWAY,
+    )
+    V["s3 pool reg 10-element parameters"] = (
+        tx(
+            body(
+                certs(
+                    arr(
+                        uint(3),
+                        bs(PKH),
+                        bs(H32),
+                        uint(0),
+                        uint(340_000_000),
+                        ratio(uint(1), uint(2)),
+                        bs(REWARD),
+                        set258(bs(PKH)),
+                        arr(),
+                        NULL,
+                        text("pool1"),
+                    )
+                )
+            )
+        ),
+        CONWAY,
+    )
+    V["s3 proposal anchor url 128 bytes of 3-byte characters and 2 ascii"] = (
+        tx(body(gov(arr(uint(6)), url=EURO * 42 + b"aa"))),
+        CONWAY,
+    )
+    V["s3 proposal anchor url 43 3-byte characters (129 bytes)"] = (
+        tx(body(gov(arr(uint(6)), url=EURO * 43))),
+        CONWAY,
+    )
+    V["s3 drep reg anchor url 129 bytes"] = (
+        tx(body(certs(arr(uint(16), CRED, uint(500), anchor(b"a" * 129))))),
+        CONWAY,
+    )
+    V["s3 vote anchor url 129 bytes"] = (
+        tx(body(votes(proc=arr(uint(1), anchor(b"a" * 129))))),
+        CONWAY,
+    )
+    bin_ = arr(txin())
+    bw = untagged_wits()
+    V["s3 babbage pool reg metadata url 64 bytes"] = (
+        tx(
+            body(
+                pool_cert(
+                    tagged=False,
+                    owners=arr(bs(PKH)),
+                    meta=arr(text("a" * 64), bs(bytes(32))),
+                ),
+                inputs=bin_,
+            ),
+            bw,
+        ),
+        BABBAGE,
+    )
+    V["s3 babbage pool reg metadata url 65 bytes"] = (
+        tx(
+            body(
+                pool_cert(
+                    tagged=False,
+                    owners=arr(bs(PKH)),
+                    meta=arr(text("a" * 65), bs(bytes(32))),
+                ),
+                inputs=bin_,
+            ),
+            bw,
+        ),
+        BABBAGE,
+    )
+    V["s3 babbage pool reg relay dns 65 bytes"] = (
+        tx(
+            body(
+                pool_cert(
+                    tagged=False,
+                    owners=arr(bs(PKH)),
+                    relays=arr(arr(uint(2), text("a" * 65))),
+                ),
+                inputs=bin_,
+            ),
+            bw,
+        ),
+        BABBAGE,
+    )
+    V["s3 babbage pool reg owners duplicated"] = (
+        tx(
+            body(pool_cert(tagged=False, owners=arr(bs(PKH), bs(PKH))), inputs=bin_), bw
+        ),
+        BABBAGE,
+    )
+
+    # Fix 11: bootstrap witnesses.
+    V["s3 bootstrap witness"] = (tx(w=bootstrap_wits(bootstrap())), CONWAY)
+    V["s3 bootstrap witness chain code 31 bytes"] = (
+        tx(w=bootstrap_wits(bootstrap(chain_code=bs(bytes(31))))),
+        CONWAY,
+    )
+    V["s3 bootstrap witness attributes empty"] = (
+        tx(w=bootstrap_wits(bootstrap(attributes=bs(b"")))),
+        CONWAY,
+    )
+    V["s3 bootstrap witness signature 63 bytes"] = (
+        tx(w=bootstrap_wits(bootstrap(sig=bs(SIG[:63])))),
+        CONWAY,
+    )
+    V["s3 bootstrap witness vkey 33 bytes"] = (
+        tx(w=bootstrap_wits(bootstrap(vkey=bs(VKEY + b"\x00")))),
+        CONWAY,
+    )
+    V["s3 bootstrap witness 3-element array"] = (
+        tx(w=bootstrap_wits(arr(bs(VKEY), bs(SIG), bs(bytes(32))))),
+        CONWAY,
+    )
+    V["s3 bootstrap witness attributes as text"] = (
+        tx(w=bootstrap_wits(bootstrap(attributes=text("a")))),
+        CONWAY,
+    )
+    V["s3 bootstrap witnesses empty set"] = (tx(w=bootstrap_wits()), CONWAY)
+    V["s3 bootstrap witnesses same key, two signatures"] = (
+        tx(w=bootstrap_wits(bootstrap(), bootstrap(sig=bs(bytes([8]) * 64)))),
+        CONWAY,
+    )
+    return V
+
+
 # --- independent CBOR item boundaries (for the expected hashes) --------------------
 
 
@@ -1264,6 +1784,7 @@ def build() -> dict:
         name: (raw, ("conway", PROTOCOL_VERSION[0])) for name, raw in vectors().items()
     }
     V.update(stage2_vectors())
+    V.update(stage3_vectors())
     answers = ask_oracle([("tx", era, pv, raw) for raw, (era, pv) in V.values()])
     vectors_out = []
     part_requests = []
@@ -1278,7 +1799,7 @@ def build() -> dict:
         if (era, pv) != ("conway", PROTOCOL_VERSION[0]):
             entry["era"] = era
             entry["protocol_version"] = pv
-        if a["ok"] and name.startswith("s2 "):
+        if a["ok"] and name.startswith(("s2 ", "s3 ")):
             hashes = expected_hashes(raw)
             for kind in ("witnesses", "auxdata"):
                 if f"{kind}_cbor" in hashes:

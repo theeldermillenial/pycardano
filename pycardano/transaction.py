@@ -18,6 +18,7 @@ from pycardano._strict import (
     decoding_cbor,
     decoding_protocol_version,
     int64,
+    reward_account,
     word16,
     word64,
     word_hook,
@@ -733,8 +734,12 @@ class Withdrawals(DictCBORSerializable):
 
 
 def _decode_withdrawals(value: Any) -> Withdrawals:
+    # ``Withdrawals (Map AccountAddress Coin)``: each key is a strict account address
+    # (``fromCborAccountAddress``, cardano-ledger-core ``Address.hs:913-916``) and
+    # each amount a ``Word64``.
     withdrawals = Withdrawals.from_primitive(value)
-    for amount in withdrawals.values():
+    for account, amount in withdrawals.items():
+        reward_account(account, "Withdrawals account")
         word64(amount, "Withdrawal amount")
     return withdrawals
 

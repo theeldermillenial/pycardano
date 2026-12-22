@@ -9,6 +9,7 @@ from pycardano.governance import (
     CommitteeColdCredential,
     CommitteeColdCredentialEpochMap,
     CommitteeHotCredential,
+    Constitution,
     ExUnitPrices,
     GovActionId,
     GovActionIdToVotingProcedure,
@@ -18,6 +19,8 @@ from pycardano.governance import (
     NoConfidence,
     ParameterChangeAction,
     ProposalProcedure,
+    ProtocolParamUpdate,
+    ProtocolVersion,
     TreasuryWithdrawal,
     TreasuryWithdrawalsAction,
     UpdateCommittee,
@@ -368,16 +371,35 @@ class TestHardForkInitiationAction:
         assert action.gov_action_id == gov_action_id
         assert action.protocol_version == (8, 0)
 
+    def test_protocol_version_is_a_record(self):
+        # ``ProtVer`` is a ``[major, minor]`` record, not a fraction; PV 11 and 12
+        # proposals are valid in Conway (``decodeProtVer``: up to ProtVerHigh + 1).
+        for major in (11, 12):
+            action = HardForkInitiationAction(
+                gov_action_id=None, protocol_version=(major, 0)
+            )
+            assert isinstance(action.protocol_version, ProtocolVersion)
+            assert action.protocol_version == (major, 0)
+            assert tuple(action.protocol_version) == (major, 0)
+            restored = HardForkInitiationAction.from_cbor(action.to_cbor())
+            assert restored.protocol_version == ProtocolVersion(major, 0)
+        assert HardForkInitiationAction(None, (12, 0)).to_cbor_hex() == "8301f6820c00"
+
     def test_invalid_protocol_version(self):
         tx_id = TransactionId(bytes.fromhex("00" * TRANSACTION_HASH_SIZE))
         gov_action_id = GovActionId(transaction_id=tx_id, gov_action_index=1)
 
-        with pytest.raises(
-            ValueError, match="Major protocol version must be between 1 and 10"
-        ):
+        with pytest.raises(ValueError, match="Major protocol version must be at most"):
             HardForkInitiationAction(
-                gov_action_id=gov_action_id, protocol_version=(11, 0)
+                gov_action_id=gov_action_id, protocol_version=(13, 0)
             )
+        with pytest.raises(ValueError):
+            ProtocolVersion(11, 1 << 32)
+        # Decoding: major 13 is refused, as ``decodeProtVer`` refuses it for Conway.
+        with pytest.raises(DeserializeException, match="exceeds the maximum"):
+            HardForkInitiationAction.from_cbor("8301f6820d00")
+        with pytest.raises(DeserializeException):
+            HardForkInitiationAction.from_cbor("8301f6820b1b0000000100000000")
 
 
 class TestUpdateCommittee:
@@ -427,6 +449,21 @@ class TestNewConstitution:
         assert action._CODE == 5
         assert action.gov_action_id == gov_action_id
         assert action.constitution == (anchor, script_hash)
+        assert action.constitution == Constitution(anchor, script_hash)
+
+    def test_new_constitution_round_trip(self):
+        anchor = Anchor(
+            url="https://example.com/constitution",
+            data_hash=AnchorDataHash(bytes.fromhex("66" * ANCHOR_DATA_HASH_SIZE)),
+        )
+        for script_hash in (None, ScriptHash(bytes.fromhex("77" * SCRIPT_HASH_SIZE))):
+            action = NewConstitution(None, Constitution(anchor, script_hash))
+            restored = NewConstitution.from_cbor(action.to_cbor())
+            assert restored.constitution == Constitution(anchor, script_hash)
+            assert restored.to_cbor() == action.to_cbor()
+        # The constitution is a 2-element record.
+        with pytest.raises(DeserializeException):
+            Constitution.from_cbor("8382" + "6161" + "5820" + "66" * 32 + "f6" + "f6")
 
 
 class TestInfoAction:
@@ -641,3 +678,79 @@ class TestCommitteeCredentialEpochMap:
         assert bytes(credential).hex() == key_hash
         credential.id_format = IdFormat.CIP129
         assert bytes(credential).hex() == identifier
+
+
+class TestStrictDecode:
+    """Decode rules of the Haskell ledger (cardano-ledger-conway 1.24.0.2) for the
+    governance types; the full transactions are checked against the oracle in
+    test_haskell_oracle_conway.py."""
+
+    def test_cost_models_decode_and_encode(self):
+        # ``decodeCostModelsLenientLazy``: Word8 language to a list of Int64, unknown
+        # languages kept. A bare ``Dict`` used to crash decode and encode.
+        update = ProtocolParamUpdate.from_cbor("a112a2008301210305820102")
+        assert update.cost_models == {0: [1, -2, 3], 5: [1, 2]}
+        assert update.to_cbor_hex() == "a112a2008301210305820102"
+        ParameterChangeAction(None, update, None).to_cbor()
+        with pytest.raises(DeserializeException):
+            ProtocolParamUpdate.from_cbor("a112a11901008101")  # language 256
+        with pytest.raises(DeserializeException):
+            ProtocolParamUpdate.from_cbor("a112a100811b8000000000000000")  # 2^63
+
+    def test_parameter_domains(self):
+        with pytest.raises(DeserializeException):
+            ProtocolParamUpdate.from_cbor("a1041a00010000")  # header size 65536
+        with pytest.raises(DeserializeException):
+            ProtocolParamUpdate.from_cbor("a10ad81e820302")  # rho 3/2
+        # a0 is a NonNegativeInterval, so 3/2 is fine.
+        assert ProtocolParamUpdate.from_cbor(
+            "a109d81e820302"
+        ).pool_pledge_influence == (Fraction(3, 2))
+
+    def test_reward_accounts(self):
+        anchor = "82" + "6161" + "5820" + "00" * 32
+        ok = "e1" + "ab" * 28
+        for account, valid in (
+            (ok, True),
+            ("f0" + "ab" * 28, True),
+            ("e1" + "ab" * 27, False),
+            ("e1" + "ab" * 29, False),
+            ("61" + "ab" * 28, False),
+            ("e2" + "ab" * 28, False),
+        ):
+            n = len(account) // 2
+            cbor = "84" + "1864" + "58" + f"{n:02x}" + account + "8106" + anchor
+            if valid:
+                assert ProposalProcedure.from_cbor(cbor).reward_account.hex() == account
+            else:
+                with pytest.raises(DeserializeException):
+                    ProposalProcedure.from_cbor(cbor)
+
+    def test_update_committee_quorum_and_epochs(self):
+        cred = "8200581c" + "ab" * 28
+        good = "8504f6d9010281" + cred + "a1" + cred + "1901f4" + "d81e820203"
+        action = UpdateCommittee.from_cbor(good)
+        assert action.quorum == Fraction(2, 3)
+        assert action.to_cbor_hex() == good
+        with pytest.raises(DeserializeException):
+            UpdateCommittee.from_cbor(good[: -len("d81e820203")] + "d81e820302")
+        with pytest.raises(DeserializeException):
+            UpdateCommittee.from_cbor("8504f6d9010282" + cred + cred + "a0d81e820203")
+
+    def test_gov_action_dispatch_reports_the_matching_error(self):
+        anchor = "82" + "6161" + "5820" + "00" * 32
+        prefix = "84" + "1864" + "581d" + "e1" + "ab" * 28
+        with pytest.raises(DeserializeException, match="exceeds the maximum"):
+            ProposalProcedure.from_cbor(prefix + "8301f6820d00" + anchor)
+        with pytest.raises(DeserializeException, match="invalid tag 7"):
+            ProposalProcedure.from_cbor(prefix + "8107" + anchor)
+
+    def test_anchor_url_bound(self):
+        h = "5820" + "00" * 32
+        assert Anchor.from_cbor("82" + "7880" + "61" * 128 + h).url == "a" * 128
+        with pytest.raises(DeserializeException, match="Text exceeds 128 bytes"):
+            Anchor.from_cbor("82" + "7881" + "61" * 129 + h)
+        # The bound is in UTF-8 bytes: 43 three-byte characters are 129 bytes.
+        euro = "e282ac" * 43
+        with pytest.raises(DeserializeException):
+            Anchor.from_cbor("82" + "7881" + euro + h)

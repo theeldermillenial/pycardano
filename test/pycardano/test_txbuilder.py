@@ -1639,7 +1639,7 @@ def test_tx_builder_stake_pool_registration(chain_context, pool_params):
                 100000000,
                 340000000,
                 Fraction(1, 50),
-                b"11111111111111111111111111111",
+                b"\xe11111111111111111111111111111",
                 [b"1111111111111111111111111111"],
                 [
                     [

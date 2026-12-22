@@ -10,14 +10,15 @@ from __future__ import annotations
 
 import binascii
 import os
+import typing
 from enum import Enum
-from typing import Optional, Type, Union
+from typing import Any, Optional, Type, Union
 
 import base58
 from cbor2 import CBORTag
 from typing_extensions import override
 
-from pycardano._strict import decoding_cbor
+from pycardano._strict import decoding_cbor, decoding_protocol_version
 from pycardano.crypto.bech32 import decode, encode
 from pycardano.exception import (
     DecodingException,
@@ -193,6 +194,125 @@ class PointerAddress(CBORSerializable):
 
     def __repr__(self):
         return f"PointerAddress({self.slot}, {self.tx_index}, {self.cert_index})"
+
+
+# --- Strict decoding of Shelley addresses (audit fix 9) ------------------------------
+#
+# Haskell decodes an address in a transaction output with ``fromCborBothAddr``
+# (cardano-ledger-core ``Address.hs:459-476``), gated on the decoder version:
+#
+# * from version 9, ``fromCborRigorousBothAddr False``: a pointer must fit its
+#   types (``decodePtr``, ``Address.hs:769-778``: the slot is a ``Word32``, the two
+#   indices ``Word16``) and nothing may follow the address;
+# * at versions 7 and 8, ``fromCborRigorousBothAddr True``: a pointer is read as
+#   three ``Word64`` and normalized to ``Ptr 0 0 0`` when one is out of range
+#   (``decodePtrLenient`` and ``mkPtrNormalized``, ``Address.hs:780-789``,
+#   ``Credential.hs:279-285``); nothing may follow the address;
+# * before 7, ``fromCborBackwardsBothAddr``: as at 7, and bytes after the address are
+#   ignored.
+#
+# The header must have the unused bits clear (``decodeAddrStateLenientT``,
+# ``Address.hs:655-675``), so a reward address is not an output address.
+
+_SHELLEY_HEADER_UNUSED_BITS = 0b10001110
+
+
+def _varint_strict(
+    data: bytes, offset: int, name: str, bits: int
+) -> typing.Tuple[int, int]:
+    """``decodeVariableLengthWord16``/``Word32`` (``Address.hs:832-873``): at most 3
+    (or 5) 7-bit groups; when all are used, the first may carry only the 2 (or 4) high
+    bits of the value. A non-minimal encoding (leading ``0x80`` bytes) is accepted."""
+    max_bytes, first_mask = (3, 0b11111100) if bits == 16 else (5, 0b11110000)
+    start = offset
+    acc = 0
+    for i in range(max_bytes):
+        if offset >= len(data):
+            raise DeserializeException(
+                f"Decoding {name}: Not enough bytes for decoding"
+            )
+        b = data[offset]
+        offset += 1
+        acc = (acc << 7) | (b & 0x7F)
+        if b & 0x80:
+            if i == max_bytes - 1:
+                raise DeserializeException(f"Decoding {name}: too many bytes.")
+            continue
+        if i == max_bytes - 1 and data[start] & first_mask != 0x80:
+            raise DeserializeException(
+                f"Decoding {name}: More than {bits}bits was supplied"
+            )
+        return acc, offset
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _varint_word64(data: bytes, offset: int, name: str) -> typing.Tuple[int, int]:
+    """``decodeVariableLengthWord64`` (``Address.hs:876-882``): any number of 7-bit
+    groups, accumulated in a ``Word64`` that wraps around."""
+    acc = 0
+    while True:
+        if offset >= len(data):
+            raise DeserializeException(
+                f"Decoding {name}: Not enough bytes for decoding"
+            )
+        b = data[offset]
+        offset += 1
+        acc = ((acc << 7) | (b & 0x7F)) & 0xFFFFFFFFFFFFFFFF
+        if not b & 0x80:
+            return acc, offset
+
+
+def _decode_pointer_cbor(data: bytes, offset: int) -> typing.Tuple[PointerAddress, int]:
+    if decoding_protocol_version() >= 9:
+        slot, offset = _varint_strict(data, offset, "SlotNo", 32)
+        tx_ix, offset = _varint_strict(data, offset, "TxIx", 16)
+        cert_ix, offset = _varint_strict(data, offset, "CertIx", 16)
+        return PointerAddress(slot, tx_ix, cert_ix), offset
+    slot, offset = _varint_word64(data, offset, "SlotNo")
+    tx_ix, offset = _varint_word64(data, offset, "TxIx")
+    cert_ix, offset = _varint_word64(data, offset, "CertIx")
+    if slot > 0xFFFFFFFF or tx_ix > 0xFFFF or cert_ix > 0xFFFF:
+        slot = tx_ix = cert_ix = 0
+    return PointerAddress(slot, tx_ix, cert_ix), offset
+
+
+def _hash_at(data: bytes, offset: int, cls: type) -> typing.Tuple[Any, int]:
+    end = offset + VERIFICATION_KEY_HASH_SIZE
+    if end > len(data):
+        raise DeserializeException(
+            f"Decoding Hash: Not enough bytes supplied: {len(data) - offset}. "
+            f"Expected: {VERIFICATION_KEY_HASH_SIZE}"
+        )
+    return cls(data[offset:end]), end
+
+
+def _decode_shelley_address_cbor(cls: Type[Address], data: bytes) -> Address:
+    """A Shelley address from the bytes of a CBOR-decoded transaction output, with
+    the rules of ``decodeAddrStateLenientT`` at the decoder's protocol version."""
+    if not data:
+        raise DeserializeException("Decoding Header: Not enough bytes for decoding")
+    header = data[0]
+    if header & _SHELLEY_HEADER_UNUSED_BITS:
+        raise DeserializeException(
+            f"Decoding Shelley Address: Invalid header. Unused bits are not suppose "
+            f"to be set: {header:#010b}"
+        )
+    network = Network(header & 0x01)
+    payment_cls = ScriptHash if header & 0x10 else VerificationKeyHash
+    payment, offset = _hash_at(data, 1, payment_cls)
+    staking: Union[VerificationKeyHash, ScriptHash, PointerAddress, None]
+    if not header & 0x40:
+        staking_cls = ScriptHash if header & 0x20 else VerificationKeyHash
+        staking, offset = _hash_at(data, offset, staking_cls)
+    elif header & 0x20:
+        staking = None
+    else:
+        staking, offset = _decode_pointer_cbor(data, offset)
+    if offset != len(data) and decoding_protocol_version() >= 7:
+        raise DeserializeException(
+            f"Decoding Addr: Left over bytes: {len(data) - offset}"
+        )
+    return cls(payment, staking, network)
 
 
 class Address(CBORSerializable):
@@ -447,6 +567,9 @@ class Address(CBORSerializable):
             except Exception:
                 # Not Byron CBOR (general CBOR decode error), continue with Shelley
                 pass
+
+        if decoding_cbor():
+            return _decode_shelley_address_cbor(cls, value)
 
         # Shelley address decoding (existing logic)
         header = value[0]

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+from fractions import Fraction
 from typing import Any, Callable, Iterator, Optional
 
 from pycardano.exception import DeserializeException, InvalidDataException
@@ -38,15 +39,25 @@ __all__ = [
     "check_tag",
     "check_bytes",
     "word",
+    "word8",
     "word16",
+    "word32",
     "word64",
     "int64",
     "ex_units_word",
     "word_hook",
     "optional_word_hook",
+    "unit_interval",
+    "non_negative_interval",
+    "bounded_text",
+    "url",
+    "dns_name",
+    "reward_account",
 ]
 
+WORD8_MAX = (1 << 8) - 1
 WORD16_MAX = (1 << 16) - 1
+WORD32_MAX = (1 << 32) - 1
 WORD64_MAX = (1 << 64) - 1
 INT64_MIN = -(1 << 63)
 INT64_MAX = (1 << 63) - 1
@@ -231,8 +242,16 @@ def word(value: Any, maximum: int, what: str) -> int:
     return value
 
 
+def word8(value: Any, what: str = "Word8") -> int:
+    return word(value, WORD8_MAX, what)
+
+
 def word16(value: Any, what: str = "Word16") -> int:
     return word(value, WORD16_MAX, what)
+
+
+def word32(value: Any, what: str = "Word32") -> int:
+    return word(value, WORD32_MAX, what)
 
 
 def word64(value: Any, what: str = "Word64") -> int:
@@ -281,3 +300,107 @@ def optional_word_hook(
         return check(value, what)
 
     return hook
+
+
+# --- Bounded rationals, bounded text and account addresses (audit fixes 9, 10) ----
+
+
+def _bounded_ratio(value: Any, what: str, unit: bool) -> Any:
+    """A ``BoundedRatio`` decoded from a tag-30 rational.
+
+    Haskell (cardano-ledger-core ``BaseTypes.hs:394-424``, the plain decoder used
+    below version 12): ``decodeRationalWithTag`` (cardano-ledger-binary
+    ``Decoding/Decoder.hs:514-527``) reads tag 30 and two integers of any size
+    (``decodeInteger``) and builds ``n % d``, which is reduced and carries
+    the sign on the numerator; ``boundRational`` then (``BaseTypes.hs:349-361``) requires the
+    reduced numerator and denominator to fit a ``Word64`` and the value to lie in the type's range:
+    ``[0, 1]`` for ``UnitInterval``, ``[0, maxBound :: Word64]`` for
+    ``NonNegativeInterval``. cbor2 decodes tag 30 into a reduced :class:`Fraction`,
+    so only the bounds are left to check. A denominator of zero is already refused
+    by cbor2, as by ``decodeRationalWithoutTag``.
+    """
+    if not decoding_cbor():
+        return value
+    if not isinstance(value, Fraction):
+        raise DeserializeException(
+            f"{what}: expected a rational number (tag 30), got {type(value).__name__}"
+        )
+    n, d = value.numerator, value.denominator
+    if not (0 <= n <= WORD64_MAX and 0 < d <= WORD64_MAX) or (unit and n > d):
+        raise DeserializeException(f"{what}: BoundedRatio out of bounds: {n}/{d}")
+    return value
+
+
+def unit_interval(value: Any, what: str = "UnitInterval") -> Any:
+    """A ``UnitInterval``: a tag-30 rational in ``[0, 1]``."""
+    return _bounded_ratio(value, what, True)
+
+
+def non_negative_interval(value: Any, what: str = "NonNegativeInterval") -> Any:
+    """A ``NonNegativeInterval``: a tag-30 rational in ``[0, 2^64 - 1]``."""
+    return _bounded_ratio(value, what, False)
+
+
+def bounded_text(value: Any, what: str, limit: int = 128, limit_before_9: int = 64):
+    """A text string of at most ``limit`` UTF-8 bytes (``limit_before_9`` before
+    protocol version 9).
+
+    Haskell's ``Url`` and ``DnsName`` (cardano-ledger-core ``BaseTypes.hs:679-698``):
+    ``ifDecoderVersionAtLeast (natVersion @9) (textDecCBOR 128) (textDecCBOR 64)``,
+    where the size is ``lengthWord8``, the UTF-8 byte length (``textSizeN``,
+    ``BaseTypes.hs:645-659``, "Text exceeds 128 bytes").
+    """
+    if not decoding_cbor():
+        return value
+    if not isinstance(value, str):
+        raise DeserializeException(
+            f"{what}: expected a text string, got {type(value).__name__}"
+        )
+    bound = limit if decoding_protocol_version() >= 9 else limit_before_9
+    size = len(value.encode("utf-8"))
+    if size > bound:
+        raise DeserializeException(f"{what}: Text exceeds {bound} bytes, got {size}")
+    return value
+
+
+def url(value: Any, what: str = "Url") -> Any:
+    return bounded_text(value, what)
+
+
+def dns_name(value: Any, what: str = "DnsName") -> Any:
+    return bounded_text(value, what)
+
+
+ACCOUNT_ADDRESS_SIZE = 29
+
+
+def reward_account(value: Any, what: str = "AccountAddress") -> Any:
+    """The bytes of an account (reward) address, checked as Haskell decodes them.
+
+    ``decodeAccountAddressT`` (cardano-ledger-core ``Address.hs:930-955``): the header
+    must be ``0b111x000x`` (``header .&. 0b11101110 == 0b11100000``), a 28-byte key
+    or script hash follows, and nothing may be left over. Used for withdrawals, pool
+    reward accounts, proposal return accounts and treasury withdrawals.
+    """
+    if not decoding_cbor():
+        return value
+    if not isinstance(value, bytes):
+        raise DeserializeException(
+            f"{what}: expected bytes, got {type(value).__name__}"
+        )
+    if not value:
+        raise DeserializeException(f"{what}: Decoding Header: Not enough bytes")
+    if value[0] & 0b11101110 != 0b11100000:
+        raise DeserializeException(
+            f"{what}: Invalid header for the account address: {value[0]:#010b}"
+        )
+    if len(value) < ACCOUNT_ADDRESS_SIZE:
+        raise DeserializeException(
+            f"{what}: Decoding Hash: Not enough bytes supplied: {len(value) - 1}"
+        )
+    if len(value) > ACCOUNT_ADDRESS_SIZE:
+        raise DeserializeException(
+            f"{what}: Decoding AccountAddress: Left over bytes: "
+            f"{len(value) - ACCOUNT_ADDRESS_SIZE}"
+        )
+    return value

@@ -4,7 +4,14 @@ from dataclasses import dataclass, field
 from enum import Enum, unique
 from typing import Optional, Tuple, Type, Union
 
-from pycardano._strict import check_arity, check_tag, word64, word_hook
+from pycardano._strict import (
+    check_arity,
+    check_tag,
+    decoding_cbor,
+    url,
+    word64,
+    word_hook,
+)
 from pycardano.crypto.bech32 import bech32_decode, convertbits, encode
 from pycardano.exception import (
     DecodingException,
@@ -58,6 +65,15 @@ from pycardano.pool_params import PoolParams
 unit_interval = Tuple[int, int]
 
 
+def _decode_anchor_url(value):
+    url(value, "Anchor url")
+    if not isinstance(value, str):
+        raise DeserializeException(
+            f"Anchor url: expected a text string, got {type(value).__name__}"
+        )
+    return value
+
+
 @dataclass(repr=False)
 class Anchor(ArrayCBORSerializable):
     """Represents an anchor in the Cardano blockchain that contains a URL and associated data hash.
@@ -65,8 +81,10 @@ class Anchor(ArrayCBORSerializable):
     Anchors are used to provide additional metadata or reference external resources in certificates.
     """
 
-    url: str
-    """The URL pointing to the anchor's resource location"""
+    url: str = field(metadata={"object_hook": _decode_anchor_url})
+    """The URL pointing to the anchor's resource location. On the CBOR decode path
+    it is a ``Url``: text of at most 128 bytes, 64 before protocol version 9
+    (cardano-ledger-core ``BaseTypes.hs:679-686,1003-1012``)."""
 
     data_hash: AnchorDataHash
     """The hash of the data associated with this anchor"""
@@ -527,6 +545,12 @@ class PoolRegistration(CodedSerializable):
     ) -> PoolRegistration:
         if values and check_tag("PoolRegistration", values[0]) == 3:
             if isinstance(values[1], list):
+                # A nested ``[3, [params]]`` is a pycardano convenience; Haskell's
+                # pool certificate is flat (``decodePoolCert``), so CBOR refuses it.
+                if decoding_cbor():
+                    raise DeserializeException(
+                        "PoolRegistration: the pool parameters must be inlined"
+                    )
                 check_arity("PoolRegistration", values, 2)
                 return cls(
                     pool_params=PoolParams.from_primitive(values[1]),

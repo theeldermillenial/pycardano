@@ -43,15 +43,8 @@ VECTORS = json.loads(VECTORS_FILE.read_text())["vectors"]
 # domains, 7 sets and maps, 8 value invariants, 9 addresses, 10 pool registration
 # and URL bounds.
 
-PENDING_VERDICT = {
-    "valid: proposal new constitution": 3,
-    "output pointer addr slot 2^40": 9,
-    "output pointer addr dangling varint": 9,
-    "withdrawal reward addr 28 bytes": 9,
-    "pool reg margin 3/2 (> 1)": 10,
-    "proposal anchor url 129 bytes": 10,
-    "proposal HardFork to PV 11.0": 3,
-}
+# Every row of the audit's fixes 1 to 13 is resolved; none is pending.
+PENDING_VERDICT: dict = {}
 PENDING_TXID: dict = {}
 
 # Haskell accepts, pycardano refuses, and the refusal is kept on purpose for now:

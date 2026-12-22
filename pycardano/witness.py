@@ -45,7 +45,7 @@ from pycardano.serialization import (
     set_memo,
 )
 
-__all__ = ["VerificationKeyWitness", "TransactionWitnessSet"]
+__all__ = ["VerificationKeyWitness", "BootstrapWitness", "TransactionWitnessSet"]
 
 ED25519_VKEY_SIZE = 32
 ED25519_SIGNATURE_SIZE = 64
@@ -126,11 +126,104 @@ class VerificationKeyWitness(ArrayCBORSerializable):
         return pformat(fields, indent=2)
 
 
+@dataclass(repr=False)
+class BootstrapWitness(ArrayCBORSerializable):
+    """A Byron (bootstrap) key witness: ``[vkey, signature, chain_code, attributes]``.
+
+    Haskell's ``BootstrapWitness`` (cardano-ledger-core ``Keys/Bootstrap.hs:79-113``):
+    ``decodeRecordNamed "BootstrapWitness" (const 4)``; the key is a 32-byte Ed25519
+    key and the signature 64 bytes (``decodeFixedSized``); the chain code and the
+    attributes are byte strings. The chain code is required to be 32 bytes only from
+    protocol version 12, so below that any length decodes.
+    """
+
+    vkey: VerificationKey
+    signature: bytes
+    chain_code: bytes
+    attributes: bytes
+
+    def __post_init__(self):
+        if len(self.vkey.payload) != ED25519_VKEY_SIZE:
+            raise InvalidByteSizeException(
+                f"BootstrapWitness vkey: wrong length, expected {ED25519_VKEY_SIZE} "
+                f"bytes but got {len(self.vkey.payload)}"
+            )
+        for name, value in (
+            ("signature", self.signature),
+            ("chain_code", self.chain_code),
+            ("attributes", self.attributes),
+        ):
+            if not isinstance(value, bytes):
+                raise InvalidByteSizeException(
+                    f"BootstrapWitness {name}: expected bytes, got "
+                    f"{type(value).__name__}"
+                )
+        if len(self.signature) != ED25519_SIGNATURE_SIZE:
+            raise InvalidByteSizeException(
+                f"BootstrapWitness signature: wrong length, expected "
+                f"{ED25519_SIGNATURE_SIZE} bytes but got {len(self.signature)}"
+            )
+
+    @classmethod
+    @limit_primitive_type(list, tuple)
+    def from_primitive(
+        cls: Type[BootstrapWitness], values: Union[list, tuple]
+    ) -> BootstrapWitness:
+        check_arity("BootstrapWitness", values, 4)
+        chain_code = check_bytes("BootstrapWitness chain code", values[2])
+        if decoding_cbor() and decoding_protocol_version() >= 12:
+            check_bytes("BootstrapWitness chain code", chain_code, 32)
+        return cls(
+            vkey=VerificationKey.from_primitive(
+                check_bytes("BootstrapWitness vkey", values[0], ED25519_VKEY_SIZE)
+            ),
+            signature=check_bytes(
+                "BootstrapWitness signature", values[1], ED25519_SIGNATURE_SIZE
+            ),
+            chain_code=chain_code,
+            attributes=check_bytes("BootstrapWitness attributes", values[3]),
+        )
+
+    def to_shallow_primitive(self) -> list:
+        return [
+            self.vkey.to_primitive(),
+            self.signature,
+            self.chain_code,
+            self.attributes,
+        ]
+
+    def __eq__(self, other):
+        if not isinstance(other, BootstrapWitness):
+            return False
+        return (
+            self.vkey.payload == other.vkey.payload
+            and self.signature == other.signature
+            and self.chain_code == other.chain_code
+            and self.attributes == other.attributes
+        )
+
+    def __hash__(self):
+        return hash(
+            (self.vkey.payload, self.signature, self.chain_code, self.attributes)
+        )
+
+    def __repr__(self):
+        fields = {
+            "vkey": self.vkey.payload.hex(),
+            "signature": self.signature.hex(),
+            "chain_code": self.chain_code.hex(),
+            "attributes": self.attributes.hex(),
+        }
+        return pformat(fields, indent=2)
+
+
 _VKeyWitnesses = Optional[
     Union[List[VerificationKeyWitness], NonEmptyOrderedSet[VerificationKeyWitness]]
 ]
 _NativeScripts = Optional[Union[List[NativeScript], NonEmptyOrderedSet[NativeScript]]]
-_BootstrapWitnesses = Optional[List[Any]]
+_BootstrapWitnesses = Optional[
+    Union[List[BootstrapWitness], NonEmptyOrderedSet[BootstrapWitness]]
+]
 _PlutusV1Scripts = Optional[
     Union[List[PlutusV1Script], NonEmptyOrderedSet[PlutusV1Script]]
 ]
@@ -275,7 +368,6 @@ class TransactionWitnessSet(MapCBORSerializable):
         },
     )
 
-    # TODO: Add bootstrap witness (byron) support
     bootstrap_witness: _BootstrapWitnesses = field(
         default=None,
         metadata={
