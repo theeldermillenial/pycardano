@@ -8,10 +8,11 @@ from cose.keys.curves import Ed25519
 from cose.keys.keyops import SignOp, VerifyOp
 from cose.keys.keyparam import KpAlg, KpKeyOps, KpKty, OKPKpCurve, OKPKpD, OKPKpX
 from cose.keys.keytype import KtyOKP
-from cose.messages import CoseMessage, Sign1Message
+from cose.messages import Sign1Message
 
 from pycardano.address import Address
 from pycardano.crypto import BIP32ED25519PublicKey
+from pycardano.exception import DeserializeException
 from pycardano.key import (
     ExtendedSigningKey,
     ExtendedVerificationKey,
@@ -22,6 +23,7 @@ from pycardano.key import (
     StakeVerificationKey,
 )
 from pycardano.network import Network
+from pycardano.serialization import loads
 
 __all__ = ["sign", "verify"]
 
@@ -160,7 +162,19 @@ def verify(
     assert isinstance(
         signed_message, str
     ), "signed_message must be a hex string at this point"
-    decoded_message = CoseMessage.decode(bytes.fromhex("d2" + signed_message))
+    decoded = loads(bytes.fromhex("d2" + signed_message))
+    if (
+        not isinstance(decoded, CBORTag)
+        or decoded.tag != Sign1Message.cbor_tag
+        or not isinstance(decoded.value, list)
+    ):
+        raise DeserializeException(
+            f"Expected a COSE_Sign1 message tagged {Sign1Message.cbor_tag} with an "
+            f"array body, got {decoded!r}."
+        )
+    decoded_message = Sign1Message.from_cose_obj(
+        decoded.value, allow_unknown_attributes=True
+    )
 
     # generate/extract the cose key
     if not attach_cose_key:

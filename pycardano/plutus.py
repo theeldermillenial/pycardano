@@ -8,14 +8,15 @@ import typing
 from dataclasses import dataclass, field, fields
 from enum import Enum
 from hashlib import sha256
-from typing import Any, List, Optional, Type, Union
+from typing import Any, List, Optional, Tuple, Type, Union
+from weakref import WeakKeyDictionary
 
 from cbor2 import CBORTag
 from nacl.encoding import RawEncoder
 from nacl.hash import blake2b
 from typeguard import typechecked
 
-from pycardano.cbor import cbor2
+from pycardano.cbor import FrozenDict
 from pycardano.exception import DeserializeException, InvalidArgumentException
 from pycardano.hash import DATUM_HASH_SIZE, SCRIPT_HASH_SIZE, DatumHash, ScriptHash
 from pycardano.nativescript import NativeScript
@@ -28,6 +29,7 @@ from pycardano.serialization import (
     Primitive,
     RawCBOR,
     default_encoder,
+    dumps,
     limit_primitive_type,
 )
 
@@ -77,9 +79,9 @@ class CostModels(DictCBORSerializable):
                 # See:
                 # https://github.com/input-output-hk/cardano-ledger/blob/c9512ec56cd9b9ea20adea567649410289da0acc/eras/alonzo/test-suite/cddl-files/alonzo.cddl#L111-L115
                 # https://github.com/input-output-hk/cardano-ledger/issues/2512
-                l_cbor = cbor2.dumps(language, default=default_encoder)
+                l_cbor = dumps(language, default=default_encoder)
                 cm = IndefiniteList([cost_model[k] for k in sorted(cost_model.keys())])
-                result[l_cbor] = cbor2.dumps(cm, default=default_encoder)
+                result[l_cbor] = dumps(cm, default=default_encoder)
             else:
                 result[language] = [cost_model[k] for k in cost_model.keys()]
         return result
@@ -515,6 +517,19 @@ def id_map(cls, skip_constructor=False):
     raise TypeError(f"Unexpected type for automatic constructor generation: {cls}")
 
 
+# Per-class cache of the dataclass ``fields`` tuple for PlutusData subclasses.
+# The set of fields and their declared types are class-invariant, so the
+# (class-invariant) field-type validity check in ``PlutusData.__post_init__``
+# only needs to run once per class instead of once per instance. We key on the
+# class object via a WeakKeyDictionary so dynamically-created classes (e.g. the
+# many dataclasses defined inside test functions) do not leak and never collide.
+# Presence of a class in this cache means its field types have already been
+# validated; the cached value is the ``fields(cls)`` tuple, reused per instance.
+_plutusdata_fields_cache: "WeakKeyDictionary[type, Tuple[Any, ...]]" = (
+    WeakKeyDictionary()
+)
+
+
 @dataclass(repr=False)
 class PlutusData(ArrayCBORSerializable):
     """
@@ -555,6 +570,30 @@ class PlutusData(ArrayCBORSerializable):
         return getattr(cls, k)
 
     def __post_init__(self):
+        cls = type(self)
+        # The field set and their declared types are class-invariant, so the
+        # field-type validity check is identical for every instance of a class.
+        # Once a class has been validated we cache its ``fields`` tuple; presence
+        # in the cache means the field types have already passed validation, so
+        # subsequent instances only run the per-instance bytes-length check.
+        cls_fields = _plutusdata_fields_cache.get(cls)
+        if cls_fields is not None:
+            # Fast path: class already validated. Only the bytes-length check,
+            # which depends on instance data, needs to run.
+            for f in cls_fields:
+                data = getattr(self, f.name)
+                if isinstance(data, bytes) and len(data) > 64:
+                    raise InvalidArgumentException(
+                        f"The size of {data} exceeds {self.MAX_BYTES_SIZE} bytes. "
+                        "Use pycardano.serialization.ByteString for long bytes."
+                    )
+            return
+
+        # Slow path: first instance of this class. Preserve the original
+        # behavior exactly, including the interleaved order of the type check
+        # and the bytes-length check across fields. Only cache the validated
+        # ``fields`` tuple if every field type passes the (class-invariant)
+        # validity check.
         valid_types = (
             RawPlutusData,
             PlutusData,
@@ -564,7 +603,8 @@ class PlutusData(ArrayCBORSerializable):
             ByteString,
             bytes,
         )
-        for f in fields(self):
+        cls_fields = fields(self)
+        for f in cls_fields:
             if inspect.isclass(f.type) and not issubclass(f.type, valid_types):
                 raise TypeError(
                     f"Invalid field type: {f.type}. A field in PlutusData should be one of {valid_types}"
@@ -576,6 +616,7 @@ class PlutusData(ArrayCBORSerializable):
                     f"The size of {data} exceeds {self.MAX_BYTES_SIZE} bytes. "
                     "Use pycardano.serialization.ByteString for long bytes."
                 )
+        _plutusdata_fields_cache[cls] = cls_fields
 
     def to_shallow_primitive(self) -> CBORTag:
         primitives: Primitive = super().to_shallow_primitive()
@@ -834,9 +875,9 @@ class RawPlutusData(CBORSerializable):
                 return {"bytes": obj.hex()}
             elif isinstance(obj, ByteString):
                 return {"bytes": obj.value.hex()}
-            elif isinstance(obj, IndefiniteList) or isinstance(obj, list):
+            elif isinstance(obj, (IndefiniteList, list, tuple)):
                 return {"list": [_dfs(item) for item in obj]}
-            elif isinstance(obj, dict):
+            elif isinstance(obj, (dict, FrozenDict)):
                 return {"map": [{"v": _dfs(v), "k": _dfs(k)} for k, v in obj.items()]}
             elif isinstance(obj, CBORTag):
                 constructor, fields = get_constructor_id_and_fields(obj)
@@ -864,7 +905,19 @@ class RawPlutusData(CBORSerializable):
         PlutusData, dict, int, bytes, IndefiniteList, RawCBOR, CBORTag
     )  # equal to RawDatum parameter list
     def from_primitive(cls: Type[RawPlutusData], value: RawDatum) -> RawPlutusData:
-        return cls(value)
+        def _normalize(obj):
+            # cbor2 6.x decodes arrays nested inside a CBORTag value as tuples
+            # (immutable mode). Normalize them back to lists so that decoded
+            # RawPlutusData compares equal to a programmatically constructed one
+            # and downstream list handling works. This is byte-safe because
+            # to_primitive re-derives the indefinite/definite framing.
+            if isinstance(obj, CBORTag) and isinstance(obj.value, tuple):
+                return CBORTag(tag=obj.tag, value=[_normalize(v) for v in obj.value])
+            elif isinstance(obj, CBORTag) and isinstance(obj.value, list):
+                return CBORTag(tag=obj.tag, value=[_normalize(v) for v in obj.value])
+            return obj
+
+        return cls(_normalize(value))
 
     @classmethod
     def from_dict(cls: Type[RawPlutusData], data: dict) -> RawPlutusData:
@@ -932,7 +985,7 @@ Datum = Union[PlutusData, dict, int, bytes, IndefiniteList, RawCBOR, RawPlutusDa
 def datum_hash(datum: Datum) -> DatumHash:
     return DatumHash(
         blake2b(
-            cbor2.dumps(datum, default=default_encoder),
+            dumps(datum, default=default_encoder),
             DATUM_HASH_SIZE,
             encoder=RawEncoder,
         )

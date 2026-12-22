@@ -59,15 +59,7 @@ Install the library using [pip](https://pip.pypa.io/en/stable/):
 
 #### cbor2
 [cbor2](https://github.com/agronholm/cbor2/tree/master) is a dependency of pycardano. It is used to encode and decode CBOR data.
-It has two implementations: one is pure Python and the other is C, which is installed by default. The C implementation is faster, but it is less flexible than the pure Python implementation.
-
-For some users, the C implementation may not work properly when deserializing cbor data. For example, the order of inputs of a transaction isn't guaranteed to be the same as the order of inputs in the original transaction (details could be found in [this issue](https://github.com/Python-Cardano/pycardano/issues/311)). This would result in a different transaction hash when the transaction is serialized again.
-
-To solve this problem, a fork of cbor2 is created at [cbor2pure](https://github.com/cffls/cbor2pure). This fork removes C extension and only uses pure python for cbor decoding. By default, for correctness, pycardano uses cbor2pure in decoding. However, if speed is preferred over accuracy, users can set `CBOR_C_EXTENSION=1` in their environment, and the default C extension would be used instead.
-
-```bash
-ensure_pure_cbor2.sh
-```
+PyCardano requires cbor2 6 or later and preserves the CBOR container representation needed for deterministic transaction round trips.
 
 ### Documentation
 
@@ -187,21 +179,29 @@ Clone the repository:
 
 `git clone https://github.com/Python-Cardano/pycardano.git`
 
-PyCardano uses [poetry](https://python-poetry.org/) to manage its dependencies. 
-Install poetry for osx / linux / bashonwindows:
+PyCardano supports both [poetry](https://python-poetry.org/) and [uv](https://docs.astral.sh/uv/) for dependency management.
 
-`curl -sSL https://install.python-poetry.org | python3 -`
+**Using poetry:**
 
-Go to [poetry installation](https://python-poetry.org/docs/#installation) for more details. 
+```bash
+curl -sSL https://install.python-poetry.org | python3 -
+cd pycardano && poetry install
+```
 
+Go to [poetry installation](https://python-poetry.org/docs/#installation) for more details.
 
-Change directory into the repo, install all dependencies using poetry, and you are all set!
-
-`cd pycardano && poetry install`
-
-When testing or running any program, it is recommended to enter 
-a [poetry shell](https://python-poetry.org/docs/cli/#shell) in which all python dependencies are automatically 
+When testing or running any program, it is recommended to enter
+a [poetry shell](https://python-poetry.org/docs/cli/#shell) in which all python dependencies are automatically
 configured: `poetry shell`.
+
+**Using uv:**
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+cd pycardano && uv sync
+```
+
+Go to [uv installation](https://docs.astral.sh/uv/getting-started/installation/) for more details.
 
 
 #### Test
@@ -209,7 +209,7 @@ configured: `poetry shell`.
 PyCardano uses [pytest](https://docs.pytest.org/en/6.2.x/) for unit testing.
 
 Run all tests:
-`make test`
+`make test` or `make RUN=uv test`
 
 Run all tests in a specific test file:
 `poetry run pytest test/pycardano/test_transaction.py`
@@ -219,6 +219,8 @@ Run a specific test function:
 
 Run a specific test function in a test file:
 `poetry run pytest test/pycardano/test_transaction.py -k "test_transaction_body"`
+
+Replace `poetry run` with `uv run` in any of the above commands if using uv.
 
 #### Test coverage
 

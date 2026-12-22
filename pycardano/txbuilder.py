@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field, fields
-from typing import Any, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 from pycardano import RedeemerMap
 from pycardano.address import Address, AddressType
@@ -24,6 +24,7 @@ from pycardano.certificate import (
     StakeRegistrationConway,
     VoteDelegation,
 )
+from pycardano.change import ChangeStrategy
 from pycardano.coinselection import (
     LargestFirstSelector,
     RandomImproveMultiAsset,
@@ -47,7 +48,13 @@ from pycardano.governance import (
     VotingProcedure,
     VotingProcedures,
 )
-from pycardano.hash import DatumHash, ScriptDataHash, ScriptHash, VerificationKeyHash
+from pycardano.hash import (
+    ConstrainedBytes,
+    DatumHash,
+    ScriptDataHash,
+    ScriptHash,
+    VerificationKeyHash,
+)
 from pycardano.key import ExtendedSigningKey, SigningKey, VerificationKey
 from pycardano.logging import log_state, logger
 from pycardano.metadata import AuxiliaryData
@@ -69,7 +76,7 @@ from pycardano.plutus import (
     datum_hash,
     script_hash,
 )
-from pycardano.serialization import NonEmptyOrderedSet, OrderedSet
+from pycardano.serialization import CBORSerializable, NonEmptyOrderedSet, OrderedSet
 from pycardano.transaction import (
     Asset,
     AssetName,
@@ -87,6 +94,91 @@ from pycardano.witness import TransactionWitnessSet, VerificationKeyWitness
 
 __all__ = ["TransactionBuilder"]
 
+
+def _sum_values(
+    values: Iterable[Union[Value, int]], start: Optional[Value] = None
+) -> Value:
+    """Return ``start + values[0] + values[1] + ...`` (``start + 0`` when ``values``
+    is empty), with ``start`` defaulting to ``Value()``.
+
+    The result is equal to that chain of ``+`` -- same coin, same assets, same
+    policy and asset-name insertion order, zero quantities and empty policies
+    dropped as :meth:`MultiAsset.normalize` drops them -- but after the first
+    addition the running total is accumulated in place instead of being
+    deep-copied on every addition, so the cost is linear in the number of assets
+    added. Neither ``start`` nor ``values`` is modified.
+    """
+    to_add = iter(values)
+    if start is None:
+        total = Value()
+    else:
+        # ``+`` keeps the position of a key ``start`` already holds, even at a zero
+        # quantity, and then normalizes; the first addition uses it to match exactly.
+        total = start + next(to_add, 0)
+    acc = total.multi_asset.data
+    for value in to_add:
+        if isinstance(value, int):
+            total.coin += value
+            continue
+        total.coin += value.coin
+        for policy_id, assets in value.multi_asset.data.items():
+            policy_acc = acc.get(policy_id)
+            if policy_acc is None:
+                policy_acc = acc[policy_id] = Asset()
+            names = policy_acc.data
+            for name, quantity in assets.data.items():
+                new_quantity = names.get(name, 0) + quantity
+                if new_quantity == 0:
+                    names.pop(name, None)
+                else:
+                    names[name] = new_quantity
+            if not names:
+                del acc[policy_id]
+    return total
+
+
+def _cbor_head_size(n: int) -> int:
+    """Encoded size of a CBOR head (major type and argument) for argument ``n >= 0``,
+    which is also the encoded size of the unsigned integer ``n``."""
+    if n < 0x18:
+        return 1
+    if n < 0x100:
+        return 2
+    if n < 0x10000:
+        return 3
+    if n < 0x100000000:
+        return 5
+    return 9
+
+
+def _cbor_bytes_size(length: int) -> int:
+    """Encoded size of a definite-length CBOR byte string of ``length`` bytes."""
+    return _cbor_head_size(length) + length
+
+
+def _is_uint64(i: Any) -> bool:
+    return type(i) is int and 0 <= i < (1 << 64)
+
+
+def _is_original(method: Any, original: Any) -> bool:
+    """Whether the bound ``method`` is ``original`` -- not replaced by a subclass, a
+    class-level patch or an instance attribute -- so a fast path that reproduces
+    ``original`` may be used instead."""
+    return getattr(method, "__func__", None) is original
+
+
+def _encodes_as_payload(key: Any) -> bool:
+    """Whether ``key`` is encoded exactly as a CBOR byte string of its payload."""
+    cls = type(key)
+    return (
+        isinstance(key, ConstrainedBytes)
+        and cls.to_cbor is CBORSerializable.to_cbor
+        and cls.to_validated_primitive is CBORSerializable.to_validated_primitive
+        and cls.validate is CBORSerializable.validate
+        and cls.to_primitive is ConstrainedBytes.to_primitive
+    )
+
+
 FAKE_VKEY = VerificationKey.from_primitive(
     bytes.fromhex("5797dc2cc919dfec0bb849551ebdf30d96e5cbe0f33f734a87fe826db30f7ef9")
 )
@@ -96,6 +188,24 @@ FAKE_TX_SIGNATURE = bytes.fromhex(
     "577ccb5b487b64e396b0976c6f71558e52e44ad254db7d06dfb79843e5441a5d763dd42a"
     "dcf5e8805d70373722ebbce62a58e3f30dd4560b9a898b8ceeab6a03"
 )
+
+
+def _ledger_reward_account_order(reward_account: bytes) -> Tuple[int, int, bytes]:
+    """Sort key that orders reward accounts the way the ledger does.
+
+    The ledger orders reward accounts by network, then by credential, and a script
+    credential sorts before a key credential. Raw address bytes put key credentials
+    (header ``0xe_``) before script credentials (``0xf_``), so withdrawal redeemer
+    indexes must not be taken from a plain byte sort.
+    """
+    header = reward_account[0]
+    credential_rank = 0 if header >> 4 == 0b1111 else 1
+    return header & 0x0F, credential_rank, reward_account[1:]
+
+
+def _outputs_cbor_len(outputs: List[TransactionOutput]) -> int:
+    """The summed CBOR length of a list of outputs."""
+    return sum(len(output.to_cbor()) for output in outputs)
 
 
 @dataclass
@@ -180,6 +290,14 @@ class TransactionBuilder:
     """The minimum amount of lovelace above which
     the remaining collateral (total_collateral_amount - actually_used_amount) will be returned."""
 
+    change_strategy: Optional[ChangeStrategy] = field(default=None)
+    """Decides how the change is divided into outputs. None keeps the default change:
+    tokens packed up to ``max_val_size``, with the leftover ADA in the last output.
+
+    Input selection still reserves ADA for the default change. When the selected ADA cannot
+    fund the strategy's outputs, or when they would make the transaction too large, the
+    default change is used instead. Ignored when ``merge_change`` is set."""
+
     _total_collateral: Optional[int] = field(init=False, default=None)
 
     _inputs_to_redeemers: Dict[UTxO, Redeemer] = field(
@@ -206,6 +324,10 @@ class TransactionBuilder:
         init=False, default_factory=lambda: []
     )
 
+    _reference_script_inputs: Set[TransactionInput] = field(
+        init=False, default_factory=lambda: set()
+    )
+
     _should_estimate_execution_units: Optional[bool] = field(init=False, default=None)
 
     def add_input(self, utxo: UTxO) -> TransactionBuilder:
@@ -219,8 +341,22 @@ class TransactionBuilder:
         """
         self.inputs.append(utxo)
         if utxo.output.script:
-            self._reference_scripts.append(utxo.output.script)
+            self._add_reference_script(utxo)
         return self
+
+    def _add_reference_script(self, utxo: UTxO):
+        """Count ``utxo``'s script toward the reference script fee.
+
+        The ledger charges the scripts held by a transaction's inputs and reference
+        inputs once per UTxO, however many redeemers resolve their script from it, so
+        a UTxO that is already counted is skipped. The same script held by two
+        different UTxOs still counts twice.
+        """
+        assert utxo.output.script is not None
+        if utxo.input in self._reference_script_inputs:
+            return
+        self._reference_script_inputs.add(utxo.input)
+        self._reference_scripts.append(utxo.output.script)
 
     def _consolidate_redeemer(self, redeemer):
         if self._should_estimate_execution_units is None:
@@ -342,7 +478,7 @@ class TransactionBuilder:
 
             if candidate_utxo is not None and candidate_utxo != utxo:
                 self.reference_inputs.add(candidate_utxo)
-                self._reference_scripts.append(candidate_script)
+                self._add_reference_script(candidate_utxo)
             break
         if not found_valid_script:
             raise InvalidArgumentException(
@@ -380,7 +516,7 @@ class TransactionBuilder:
             assert script.output.script is not None
             self._minting_script_to_redeemers.append((script.output.script, redeemer))
             self.reference_inputs.add(script)
-            self._reference_scripts.append(script.output.script)
+            self._add_reference_script(script)
         else:
             self._minting_script_to_redeemers.append((script, redeemer))
         return self
@@ -414,7 +550,7 @@ class TransactionBuilder:
                 (script.output.script, redeemer)
             )
             self.reference_inputs.add(script)
-            self._reference_scripts.append(script.output.script)
+            self._add_reference_script(script)
         else:
             self._withdrawal_script_to_redeemers.append((script, redeemer))
         return self
@@ -455,7 +591,7 @@ class TransactionBuilder:
                 (script.output.script, redeemer)
             )
             self.reference_inputs.add(script)
-            self._reference_scripts.append(script.output.script)
+            self._add_reference_script(script)
         else:
             self._certificate_script_to_redeemers.append((script, redeemer))
         return self
@@ -628,13 +764,33 @@ class TransactionBuilder:
     def _calc_change(
         self, fees, inputs, outputs, address, precise_fee=False, respect_min_utxo=True
     ) -> List[TransactionOutput]:
+        change, _ = self._calc_change_shaped(
+            fees, inputs, outputs, address, precise_fee, respect_min_utxo
+        )
+        assert change is not None  # the strategy is not used, so never None
+        return change
+
+    def _calc_change_shaped(
+        self,
+        fees,
+        inputs,
+        outputs,
+        address,
+        precise_fee=False,
+        respect_min_utxo=True,
+        use_change_strategy=False,
+        default_on_decline=True,
+    ) -> Tuple[Optional[List[TransactionOutput]], bool]:
+        """The change outputs, and whether they are the change strategy's.
+
+        When the change strategy declines and ``default_on_decline`` is False, the
+        outputs are None: the default change is not computed.
+        """
         requested = Value(fees)
         for o in outputs:
             requested += o.amount
 
-        provided = Value()
-        for i in inputs:
-            provided += i.output.amount
+        provided = _sum_values(i.output.amount for i in inputs)
 
         if self.mint:
             provided.multi_asset += self.mint
@@ -665,6 +821,74 @@ class TransactionBuilder:
         if change.multi_asset:
             change.multi_asset = change.multi_asset.filter(lambda p, n, v: v > 0)
 
+        if use_change_strategy and self.change_strategy is not None:
+            if isinstance(address, str):
+                address = Address.from_primitive(address)
+            shaped = self.change_strategy.change_outputs(
+                deepcopy(change), address, self.context
+            )
+            if shaped is not None:
+                self._check_change_outputs(change, shaped, address)
+                return shaped, True
+            if not default_on_decline:
+                return None, False
+        return self._default_change_outputs(change, address, respect_min_utxo), False
+
+    def _check_change_outputs(
+        self, change: Value, outputs: List[TransactionOutput], address: Address
+    ) -> None:
+        """Check a change strategy's outputs against the strategy contract.
+
+        Raises:
+            InvalidTransactionException: When the outputs do not sum to ``change``, or an
+                output pays another address, carries a datum or a script, holds an asset
+                with a non-positive quantity, or has a value larger than ``max_val_size``.
+            InsufficientUTxOBalanceException: When an output holds less than its min-ADA.
+        """
+        name = type(self.change_strategy).__name__
+        max_val_size = self.context.protocol_param.max_val_size
+        total = Value()
+        for output in outputs:
+            if output.address != address:
+                raise InvalidTransactionException(
+                    f"{name}: a change output pays {output.address}, "
+                    f"not the change address {address}"
+                )
+            if output.datum is not None or output.datum_hash is not None:
+                raise InvalidTransactionException(
+                    f"{name}: a change output carries a datum"
+                )
+            if output.script is not None:
+                raise InvalidTransactionException(
+                    f"{name}: a change output carries a script"
+                )
+            if output.amount.multi_asset.count(lambda p, n, v: v <= 0) > 0:
+                raise InvalidTransactionException(
+                    f"{name}: a change output holds an asset with a non-positive quantity"
+                )
+            value_size = len(output.amount.to_cbor())
+            if value_size > max_val_size:
+                raise InvalidTransactionException(
+                    f"{name}: a change output's value is {value_size} bytes, "
+                    f"above max_val_size ({max_val_size})"
+                )
+            total += output.amount
+        if total != change:
+            raise InvalidTransactionException(
+                f"{name}: the change outputs sum to {total}, not to the change {change}"
+            )
+        for output in outputs:
+            # min_lovelace_post_alonzo sets a coin of 0 in place, so probe a copy
+            min_lovelace = min_lovelace_post_alonzo(deepcopy(output), self.context)
+            if output.amount.coin < min_lovelace:
+                raise InsufficientUTxOBalanceException(
+                    f"{name}: a change output holds {output.amount.coin} lovelace, "
+                    f"below its min-ADA {min_lovelace}"
+                )
+
+    def _default_change_outputs(
+        self, change: Value, address: Address, respect_min_utxo: bool
+    ) -> List[TransactionOutput]:
         change_output_arr = []
 
         # when there is only ADA left, simply use remaining coin value as change
@@ -718,7 +942,52 @@ class TransactionBuilder:
         change_address: Optional[Address],
         merge_change: Optional[bool] = False,
     ) -> TransactionBuilder:
+        if not change_address:
+            self.fee = self._estimate_fee()
+            return self
+
+        use_strategy = self.change_strategy is not None and not merge_change
         original_outputs = deepcopy(self.outputs)
+        original_fee = self.fee
+
+        reason = self._change_passes(
+            change_address, merge_change, original_outputs, use_strategy
+        )
+        if reason is not None:
+            name = type(self.change_strategy).__name__
+            if reason == "monotonicity":
+                logger.warning(
+                    "change strategy %s: change grew as the coin fell; "
+                    "using the default change",
+                    name,
+                )
+            else:
+                logger.info(
+                    "change strategy %s fell back to the default change (%s)",
+                    name,
+                    reason,
+                )
+            # Restore the entry state so the rerun is exactly the default computation.
+            self._outputs = deepcopy(original_outputs)
+            self.fee = original_fee
+            self._change_passes(change_address, merge_change, original_outputs, False)
+
+        return self
+
+    def _change_passes(
+        self,
+        change_address: Address,
+        merge_change: Optional[bool],
+        original_outputs: List[TransactionOutput],
+        use_strategy: bool,
+    ) -> Optional[str]:
+        """Estimate the fee and add the change in two passes.
+
+        Returns:
+            Optional[str]: Why the change strategy's result must be replaced by the
+            default change (``"size"``, ``"pass2"`` or ``"monotonicity"``), or None when
+            the change is final. Never returns a reason when ``use_strategy`` is False.
+        """
         change_output_index = None
 
         def _merge_changes(changes):
@@ -732,45 +1001,60 @@ class TransactionBuilder:
             else:
                 self._outputs += changes
 
-        if change_address:
-            if merge_change:
-                for idx, output in enumerate(original_outputs):
-                    # Find any transaction outputs which already contain the change address
-                    if change_address == output.address:
-                        if change_output_index is None or output.lovelace == 0:
-                            change_output_index = idx
+        if merge_change:
+            for idx, output in enumerate(original_outputs):
+                # Find any transaction outputs which already contain the change address
+                if change_address == output.address:
+                    if change_output_index is None or output.lovelace == 0:
+                        change_output_index = idx
 
-            # Set fee to max
-            self.fee = self._estimate_fee()
-
-            changes = self._calc_change(
-                self.fee,
-                self.inputs,
-                self.outputs,
-                change_address,
-                precise_fee=True,
-                respect_min_utxo=not merge_change,
-            )
-
-            _merge_changes(changes)
-
-        # With changes included, we can estimate the fee more precisely
+        # Set fee to max
         self.fee = self._estimate_fee()
 
-        if change_address:
-            self._outputs = original_outputs
-            changes = self._calc_change(
-                self.fee,
-                self.inputs,
-                self.outputs,
-                change_address,
-                precise_fee=True,
-                respect_min_utxo=not merge_change,
-            )
+        first, first_shaped = self._calc_change_shaped(
+            self.fee,
+            self.inputs,
+            self.outputs,
+            change_address,
+            precise_fee=True,
+            respect_min_utxo=not merge_change,
+            use_change_strategy=use_strategy,
+        )
+        assert first is not None  # a declining strategy gets the default change here
 
-            _merge_changes(changes)
+        _merge_changes(first)
 
-        return self
+        # With changes included, we can estimate the fee more precisely
+        try:
+            self.fee = self._estimate_fee()
+        except InvalidTransactionException:
+            if first_shaped:
+                return "size"
+            raise
+
+        # The second pass leaves original_outputs untouched until it merges, so a
+        # returned reason keeps it intact for the rerun.
+        self._outputs = original_outputs
+        # None only when pass 1 used the strategy and it declines here: the default
+        # change is then computed by the rerun, at the rerun's own fee.
+        second, _ = self._calc_change_shaped(
+            self.fee,
+            self.inputs,
+            self.outputs,
+            change_address,
+            precise_fee=True,
+            respect_min_utxo=not merge_change,
+            use_change_strategy=first_shaped,
+            default_on_decline=not first_shaped,
+        )
+        if second is None:
+            return "pass2"
+        if first_shaped and _outputs_cbor_len(second) > _outputs_cbor_len(first):
+            return "monotonicity"
+
+        _merge_changes(second)
+
+        return None
 
     def _adding_asset_make_output_overflow(
         self,
@@ -811,6 +1095,147 @@ class TransactionBuilder:
         return len(attempt_amount.to_cbor()) > max_val_size
 
     def _pack_tokens_for_change(
+        self,
+        change_address: Optional[Address],
+        change_estimator: Value,
+        max_val_size: int,
+    ) -> List[MultiAsset]:
+        if _is_original(
+            self._adding_asset_make_output_overflow, _ADDING_ASSET_MAKE_OUTPUT_OVERFLOW
+        ):
+            packed = self._pack_tokens_for_change_by_size(
+                change_address, change_estimator, max_val_size
+            )
+            if packed is not None:
+                return packed
+        return self._pack_tokens_for_change_by_serialization(
+            change_address, change_estimator, max_val_size
+        )
+
+    def _pack_tokens_for_change_by_size(
+        self,
+        change_address: Optional[Address],
+        change_estimator: Value,
+        max_val_size: int,
+    ) -> Optional[List[MultiAsset]]:
+        """The packing of :meth:`_pack_tokens_for_change_by_serialization`, with each
+        candidate output's encoded size computed from its parts instead of building
+        and serializing the candidate once per asset.
+
+        Returns ``None`` when the change holds something this size model does not
+        cover exactly -- a coin or asset quantity that is not an int, negative, zero
+        (for an asset) or beyond 64 bits, an empty policy, a key that does not encode
+        as its payload, or a required lovelace beyond 64 bits -- so the caller falls
+        back to the serializing implementation.
+        """
+        coin = change_estimator.coin
+        if not _is_uint64(coin):
+            return None
+        change_policies_size = 0
+        for policy_id, assets in change_estimator.multi_asset.data.items():
+            if not assets.data or not _encodes_as_payload(policy_id):
+                return None
+            change_policies_size += _cbor_bytes_size(len(policy_id.payload))
+            change_policies_size += _cbor_head_size(len(assets.data))
+            for name, quantity in assets.data.items():
+                if (
+                    not _encodes_as_payload(name)
+                    or quantity == 0
+                    or not _is_uint64(quantity)
+                ):
+                    return None
+                change_policies_size += _cbor_bytes_size(len(name.payload))
+                change_policies_size += _cbor_head_size(quantity)
+
+        change_address = change_address or Address(FAKE_VKEY.hash())
+        coins_per_utxo_byte = self.context.protocol_param.coins_per_utxo_byte
+        # Bytes a post-Alonzo output to ``change_address`` (no datum, no script) adds
+        # around its value, measured with the encoder itself.
+        probe = Value(
+            1, MultiAsset({ScriptHash(bytes(28)): Asset({AssetName(b""): 1})})
+        )
+        output_overhead = len(
+            TransactionOutput(change_address, probe, post_alonzo=True).to_cbor()
+        ) - len(probe.to_cbor())
+
+        # Every candidate output holds part of the change and at most this coin, so
+        # this bounds the required lovelace of each one.
+        max_required_lovelace = (
+            160
+            + output_overhead
+            + 1
+            + _cbor_head_size(max(coin, 1_000_000))
+            + _cbor_head_size(len(change_estimator.multi_asset.data))
+            + change_policies_size
+        ) * coins_per_utxo_byte
+        if not _is_uint64(coins_per_utxo_byte) or not _is_uint64(max_required_lovelace):
+            return None
+
+        def overflows(output_coin: int, num_policies: int, policies_size: int) -> bool:
+            multi_asset_size = _cbor_head_size(num_policies) + policies_size
+            # min_lovelace_post_alonzo prices an output holding 0 lovelace as 1 ADA.
+            priced_coin = output_coin if output_coin != 0 else 1_000_000
+            required_lovelace = (
+                160
+                + output_overhead
+                + 1
+                + _cbor_head_size(priced_coin)
+                + multi_asset_size
+            ) * coins_per_utxo_byte
+            # [coin, multi_asset] with the coin set to the required lovelace
+            return (
+                1 + _cbor_head_size(required_lovelace) + multi_asset_size > max_val_size
+            )
+
+        packed: List[List[Tuple[ScriptHash, List[Tuple[AssetName, int]]]]] = []
+        output_coin = coin
+        output_policies: List[Tuple[ScriptHash, List[Tuple[AssetName, int]]]] = []
+        output_size = 0
+        for policy_id, assets in change_estimator.multi_asset.data.items():
+            policy_id_size = _cbor_bytes_size(len(policy_id.payload))
+            old_output = (list(output_policies), output_size)
+            temp_assets: List[Tuple[AssetName, int]] = []
+            temp_size = 0
+            for asset_name, asset_value in assets.data.items():
+                entry_size = _cbor_bytes_size(
+                    len(asset_name.payload)
+                ) + _cbor_head_size(asset_value)
+                if overflows(
+                    output_coin,
+                    len(output_policies) + 1,
+                    output_size
+                    + policy_id_size
+                    + _cbor_head_size(len(temp_assets) + 1)
+                    + temp_size
+                    + entry_size,
+                ):
+                    if temp_assets:
+                        output_policies.append((policy_id, temp_assets))
+                    packed.append(output_policies)
+                    output_coin = 0
+                    output_policies = []
+                    output_size = 0
+                    old_output = ([], 0)
+                    temp_assets = []
+                    temp_size = 0
+                temp_assets.append((asset_name, asset_value))
+                temp_size += entry_size
+
+            output_policies.append((policy_id, temp_assets))
+            output_size += (
+                policy_id_size + _cbor_head_size(len(temp_assets)) + temp_size
+            )
+            if overflows(output_coin, len(output_policies), output_size):
+                output_policies, output_size = old_output
+                break
+        packed.append(output_policies)
+
+        return [
+            MultiAsset({p: Asset(dict(names)) for p, names in policies})
+            for policies in packed
+        ]
+
+    def _pack_tokens_for_change_by_serialization(
         self,
         change_address: Optional[Address],
         change_estimator: Value,
@@ -1012,11 +1437,13 @@ class TransactionBuilder:
         else:
             sorted_mint_policies = []
         if self.withdrawals:
-            sorted_withdrawals = sorted(self.withdrawals.keys())
+            sorted_withdrawals = sorted(
+                self.withdrawals.keys(), key=_ledger_reward_account_order
+            )
         else:
             sorted_withdrawals = []
 
-        for i, utxo in enumerate(self.inputs):
+        for i, utxo in enumerate(self.inputs if self._inputs_to_redeemers else ()):
             if (
                 utxo in self._inputs_to_redeemers
                 and self._inputs_to_redeemers[utxo].tag == RedeemerTag.SPEND
@@ -1137,6 +1564,9 @@ class TransactionBuilder:
         return witness_set
 
     def _build_full_fake_tx(self) -> Transaction:
+        return self._build_full_fake_tx_and_size()[0]
+
+    def _build_full_fake_tx_and_size(self) -> Tuple[Transaction, int]:
         tx_body = self._build_tx_body()
 
         if tx_body.fee == 0:
@@ -1154,7 +1584,7 @@ class TransactionBuilder:
                 f"number of inputs or outputs."
             )
 
-        return tx
+        return tx, size
 
     def build_witness_set(
         self, remove_dup_script: bool = False
@@ -1218,6 +1648,8 @@ class TransactionBuilder:
         return witness_set
 
     def _ensure_no_input_exclusion_conflict(self):
+        if not self.excluded_inputs:
+            return
         intersection = set(self.inputs).intersection(set(self.excluded_inputs))
         if intersection:
             raise TransactionBuilderException(
@@ -1239,9 +1671,14 @@ class TransactionBuilder:
         for redeemer in self._redeemer_list:
             plutus_execution_units += redeemer.ex_units
 
+        if _is_original(self._build_full_fake_tx, _BUILD_FULL_FAKE_TX):
+            fake_tx_size = self._build_full_fake_tx_and_size()[1]
+        else:
+            fake_tx_size = len(self._build_full_fake_tx().to_cbor())
+
         estimated_fee = fee(
             self.context,
-            len(self._build_full_fake_tx().to_cbor()),
+            fake_tx_size,
             plutus_execution_units.steps,
             plutus_execution_units.mem,
             self._ref_script_size(),
@@ -1304,11 +1741,8 @@ class TransactionBuilder:
                 auto_ttl_offset = 10_000
             self.ttl = max(0, last_slot + auto_ttl_offset)
 
-        selected_utxos = []
-        selected_amount = Value()
-        for i in self.inputs:
-            selected_utxos.append(i)
-            selected_amount += i.output.amount
+        selected_utxos = list(self.inputs)
+        selected_amount = _sum_values(i.output.amount for i in self.inputs)
 
         if self.mint:
             # Add positive minted amounts to the selected amount (=source)
@@ -1387,14 +1821,13 @@ class TransactionBuilder:
             lambda p, n, v: v > 0
         )
 
-        # Create a set of all seen utxos in addition to other utxo lists.
-        # We need this set to avoid adding the same utxo twice.
-        # The reason of not turning all utxo lists into sets is that we want to keep the order of utxos and make
-        # utxo selection deterministic.
-        seen_utxos = set(selected_utxos)
-
         # When there are positive coin or native asset quantity in unfulfilled Value
         if Value() < unfulfilled_amount:
+            # Create a set of all seen utxos in addition to other utxo lists.
+            # We need this set to avoid adding the same utxo twice.
+            # The reason of not turning all utxo lists into sets is that we want to keep the order of utxos and make
+            # utxo selection deterministic.
+            seen_utxos = set(selected_utxos)
             additional_utxo_pool = []
             additional_amount = Value()
 
@@ -1429,9 +1862,10 @@ class TransactionBuilder:
                         existing_amount=remaining,
                     )
 
-                    for s in selected:
-                        selected_amount += s.output.amount
-                        selected_utxos.append(s)
+                    selected_amount = _sum_values(
+                        (s.output.amount for s in selected), start=selected_amount
+                    )
+                    selected_utxos.extend(selected)
                     break
 
                 except UTxOSelectionException as e:
@@ -1818,3 +2252,11 @@ class TransactionBuilder:
             raise ValueError("Treasury donation amount must be positive")
         self.donation = amount
         return self
+
+
+# The implementations the fast paths reproduce, captured at import so that a subclass
+# override or a later patch of either method is detected and honoured.
+_BUILD_FULL_FAKE_TX = TransactionBuilder._build_full_fake_tx
+_ADDING_ASSET_MAKE_OUTPUT_OVERFLOW = (
+    TransactionBuilder._adding_asset_make_output_overflow
+)

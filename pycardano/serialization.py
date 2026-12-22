@@ -5,15 +5,17 @@ from __future__ import annotations
 import json
 import os
 import re
+import types
 import typing
 from collections import OrderedDict, UserList, defaultdict
 from copy import deepcopy
-from dataclasses import Field, dataclass, field, fields
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from decimal import Decimal
 from fractions import Fraction
 from functools import wraps
 from inspect import getfullargspec, isclass
+from io import BytesIO
 from typing import (
     Any,
     Callable,
@@ -23,35 +25,35 @@ from typing import (
     Iterable,
     List,
     Optional,
-    Sequence,
     Type,
     TypeVar,
     Union,
     cast,
     get_type_hints,
 )
+from weakref import WeakKeyDictionary
 
-from pycardano.cbor import cbor2
-from pycardano.logging import logger
-
-# Remove the semantic decoder for 258 (CBOR tag for set) as we care about the order of elements
-try:
-    cbor2._decoder.semantic_decoders.pop(258)
-except Exception as e:
-    logger.warning("Failed to remove semantic decoder for CBOR tag 258", e)
-    pass
-
-from cbor2 import CBOREncoder, CBORSimpleValue, CBORTag, FrozenDict, dumps, undefined
+from cbor2 import CBOREncoder, CBORSimpleValue, CBORTag
+from cbor2 import dumps as _cbor2_dumps
+from cbor2 import undefined
 from frozenlist import FrozenList
 from pprintpp import pformat
 
+from pycardano.cbor import FrozenDict, cbor2
 from pycardano.exception import DeserializeException, SerializeException
 from pycardano.types import check_type, typechecked
 
 __all__ = [
     "default_encoder",
+    "Indefinite",
     "IndefiniteList",
     "IndefiniteFrozenList",
+    "IndefiniteString",
+    "IndefiniteByteString",
+    "IndefiniteTextString",
+    "IndefiniteDict",
+    "IndefiniteFrozenDict",
+    "CBORDeserializeException",
     "Primitive",
     "CBORBase",
     "CBORSerializable",
@@ -64,22 +66,230 @@ __all__ = [
     "OrderedSet",
     "NonEmptyOrderedSet",
     "CodedSerializable",
+    "loads",
+    "dumps",
+    "ENCODERS",
 ]
 
 T = TypeVar("T")
+
+# Scalar leaf types that (de)serialize to themselves — the large majority of nodes
+# in a typical tree. A single membership test replaces an ``isinstance`` cascade on
+# the hot path. ``type(None)`` covers ``None``.
+_SCALAR_TYPES = frozenset({int, str, bytes, bool, float, type(None)})
 
 
 def _identity(x):
     return x
 
 
-class IndefiniteList(UserList):
+class Indefinite:
+    """Marker for a value whose CBOR encoding used an indefinite-length header.
+
+    The choice between a definite and an indefinite header is part of the encoding,
+    and therefore part of every hash computed over it, so PyCardano carries it on the
+    decoded value instead of discarding it.
+    """
+
+
+class CBORDeserializeException(DeserializeException, cbor2.CBORDecodeError):
+    """The payload is not CBOR that :func:`loads` accepts.
+
+    Raised for malformed input and for rejected duplicate map keys. It derives from
+    both :class:`DeserializeException` and ``cbor2.CBORDecodeError`` so callers that
+    catch either keep working.
+    """
+
+
+class IndefiniteList(Indefinite, UserList):
     def __init__(self, li: Primitive):  # type: ignore
-        super().__init__(li)  # type: ignore
+        if isinstance(li, FrozenList):
+            super().__init__(list(li))  # type: ignore
+        else:
+            super().__init__(li)  # type: ignore
+
+    def __iter__(self):
+        # UserList inherits Sequence.__iter__, which indexes one item at a time.
+        return iter(self.data)
 
 
 class IndefiniteFrozenList(FrozenList, IndefiniteList):  # type: ignore
-    pass
+    """Hashable counterpart of :class:`IndefiniteList`, used for map keys.
+
+    A definite array in a map key decodes to a tuple. An indefinite one compares and
+    hashes like the tuple of its items, so the two framings of the same key are the
+    same key, as they are on the wire.
+    """
+
+    def __eq__(self, other):
+        if isinstance(other, tuple):
+            return tuple(self) == other
+        return FrozenList.__eq__(self, other)
+
+    def __ne__(self, other):
+        if isinstance(other, tuple):
+            return tuple(self) != other
+        return FrozenList.__ne__(self, other)
+
+    __hash__ = FrozenList.__hash__  # type: ignore[assignment]
+
+
+class IndefiniteString(Indefinite):
+    """Shared chunk bookkeeping for the two indefinite-length string types.
+
+    An indefinite string is written as a header, a run of definite-length chunks and
+    a break marker. The chunk lengths are part of the encoding, so they are recorded
+    on decode and replayed on encode rather than renormalised.
+    """
+
+    CBOR_HEADER: ClassVar[bytes]
+    chunks: tuple
+
+    @classmethod
+    def _default_chunks(cls, payload: bytes) -> tuple:
+        """Chunking to use when a value is constructed without explicit lengths."""
+        raise NotImplementedError
+
+    @classmethod
+    def _resolve_chunks(cls, payload: bytes, chunks: Optional[Iterable[int]]) -> tuple:
+        resolved = cls._default_chunks(payload) if chunks is None else tuple(chunks)
+        if sum(resolved) != len(payload):
+            raise ValueError(
+                f"Chunk lengths {resolved} do not add up to the {len(payload)} byte "
+                f"value they describe."
+            )
+        return resolved
+
+    def cbor_payload(self) -> bytes:
+        """The bytes the chunk lengths are measured against."""
+        raise NotImplementedError
+
+    @staticmethod
+    def _as_chunk(raw: bytes) -> Any:
+        """One slice of the payload, in the form the encoder should write."""
+        raise NotImplementedError
+
+    def cbor_chunks(self) -> Iterable[Any]:
+        payload = self.cbor_payload()
+        start = 0
+        for length in self.chunks:
+            yield self._as_chunk(payload[start : start + length])
+            start += length
+
+
+class IndefiniteByteString(IndefiniteString, bytes):
+    """A byte string that was CBOR encoded as indefinite length chunks."""
+
+    CBOR_HEADER = b"\x5f"
+
+    def __new__(cls, value: bytes, chunks: Optional[Iterable[int]] = None):
+        self = super().__new__(cls, value)
+        self.chunks = cls._resolve_chunks(bytes(value), chunks)
+        return self
+
+    @classmethod
+    def _default_chunks(cls, payload: bytes) -> tuple:
+        # Cardano splits byte strings longer than 64 bytes into 64 byte chunks.
+        return tuple(
+            min(64, len(payload) - start) for start in range(0, len(payload), 64)
+        )
+
+    def cbor_payload(self) -> bytes:
+        return bytes(self)
+
+    @staticmethod
+    def _as_chunk(raw: bytes) -> bytes:
+        return raw
+
+    def __repr__(self):
+        return f"IndefiniteByteString({bytes(self)!r}, chunks={self.chunks})"
+
+    def __deepcopy__(self, memo):
+        return IndefiniteByteString(bytes(self), self.chunks)
+
+    def __reduce__(self):
+        return (IndefiniteByteString, (bytes(self), self.chunks))
+
+
+class IndefiniteTextString(IndefiniteString, str):
+    """A text string that was CBOR encoded as indefinite length chunks.
+
+    Chunk lengths count UTF-8 bytes, matching how the chunks appear on the wire.
+    """
+
+    CBOR_HEADER = b"\x7f"
+
+    def __new__(cls, value: str, chunks: Optional[Iterable[int]] = None):
+        self = super().__new__(cls, value)
+        self.chunks = cls._resolve_chunks(str(value).encode("utf-8"), chunks)
+        return self
+
+    @classmethod
+    def _default_chunks(cls, payload: bytes) -> tuple:
+        return (len(payload),) if payload else ()
+
+    def cbor_payload(self) -> bytes:
+        return str(self).encode("utf-8")
+
+    @staticmethod
+    def _as_chunk(raw: bytes) -> str:
+        return raw.decode("utf-8")
+
+    def __repr__(self):
+        return f"IndefiniteTextString({str(self)!r}, chunks={self.chunks})"
+
+    def __deepcopy__(self, memo):
+        return IndefiniteTextString(str(self), self.chunks)
+
+    def __reduce__(self):
+        return (IndefiniteTextString, (str(self), self.chunks))
+
+
+class IndefiniteDict(Indefinite, dict):
+    """A map that was CBOR encoded with an indefinite length header."""
+
+    def __repr__(self):
+        return f"IndefiniteDict({dict(self)!r})"
+
+    def __deepcopy__(self, memo):
+        return type(self)(
+            {deepcopy(k, memo): deepcopy(v, memo) for k, v in self.items()}
+        )
+
+
+class IndefiniteFrozenDict(IndefiniteDict):
+    """Hashable counterpart of :class:`IndefiniteDict`, used for map keys."""
+
+    def __hash__(self):  # type: ignore[override]
+        # Hash like the frozen mapping cbor2 decodes a definite map key to, so the
+        # two framings of the same key are the same key, as they are on the wire.
+        if FrozenDict is dict:
+            return hash(frozenset(self.items()))
+        return hash(FrozenDict(self))
+
+    def _immutable(self, *args, **kwargs):
+        raise TypeError(f"{type(self).__name__} is immutable")
+
+    __setitem__ = _immutable
+    __delitem__ = _immutable
+    clear = _immutable
+    pop = _immutable  # type: ignore[assignment]
+    popitem = _immutable  # type: ignore[assignment]
+    setdefault = _immutable  # type: ignore[assignment]
+    update = _immutable  # type: ignore[assignment]
+    __ior__ = _immutable  # type: ignore[assignment]
+
+
+# cbor2 looks encoders up by exact type, so every concrete class has to be claimed
+# for its representation to survive; the base classes above are not enough.
+_INDEFINITE_TYPES = (
+    IndefiniteList,
+    IndefiniteFrozenList,
+    IndefiniteByteString,
+    IndefiniteTextString,
+    IndefiniteDict,
+    IndefiniteFrozenDict,
+)
 
 
 @dataclass
@@ -194,22 +404,34 @@ def limit_primitive_type(*allowed_types):
 CBORBase = TypeVar("CBORBase", bound="CBORSerializable")
 
 
-def decode_array(self, subtype: int) -> Sequence[Any]:
-    # Major tag 4
-    if subtype == 31:
-        # Indefinite length array — delegate to the original decoder, then wrap
-        # the result in IndefiniteFrozenList to preserve indefinite encoding.
-        ret = IndefiniteFrozenList(list(self.decode_array(subtype=subtype)))
-        ret.freeze()
-        return ret
-    else:
-        return self.decode_array(subtype=subtype)
+def _write_indefinite_string(encoder: CBOREncoder, value: IndefiniteString) -> None:
+    """Write an indefinite-length string as the exact chunks it was encoded with."""
+    encoder.write(value.CBOR_HEADER)
+    for chunk in value.cbor_chunks():
+        encoder.encode(chunk)
+    encoder.write(b"\xff")
 
 
-try:
-    cbor2._decoder.major_decoders[4] = decode_array
-except Exception as e:
-    logger.warning("Failed to replace major decoder for indefinite array", e)
+def _normalize_immutable(value):
+    """Recursively convert the immutable containers cbor2 6.x produces inside
+    CBORTag values (``tuple`` for arrays, :class:`cbor2.frozendict` for maps)
+    back into the mutable ``list`` / ``dict`` types pycardano expects for
+    ``Any``-typed payloads (e.g. transaction metadata).
+
+    :class:`Indefinite` values (lists, maps and strings) are returned as they are,
+    so that indefinite-length framing and string chunking survive re-encoding.
+    """
+    if isinstance(value, Indefinite):
+        return value
+    if isinstance(value, tuple):
+        return [_normalize_immutable(v) for v in value]
+    if isinstance(value, list):
+        return [_normalize_immutable(v) for v in value]
+    if isinstance(value, FrozenDict) and not isinstance(value, dict):
+        return {k: _normalize_immutable(v) for k, v in value.items()}
+    if isinstance(value, dict):
+        return {k: _normalize_immutable(v) for k, v in value.items()}
+    return value
 
 
 def default_encoder(
@@ -221,32 +443,44 @@ def default_encoder(
         (
             ByteString,
             CBORSerializable,
-            IndefiniteList,
+            Indefinite,
             RawCBOR,
             FrozenList,
-            IndefiniteFrozenList,
             FrozenDict,
         ),
     ), (
         f"Type of input value is not CBORSerializable, " f"got {type(value)} instead."
     )
     if isinstance(value, (IndefiniteList, IndefiniteFrozenList)):
-        # Currently, cbor2 doesn't support indefinite list, therefore we need special
-        # handling here to explicitly write header (b'\x9f'), each body item, and footer (b'\xff') to
-        # the output bytestring.
+        # Indefinite containers are selected globally by cbor2, so explicitly write
+        # this container to preserve PyCardano's per-list representation.
         encoder.write(b"\x9f")
-        for item in value:
-            encoder.encode(item)
+        # Iterate the underlying list for a plain IndefiniteList (UserList) to avoid the
+        # slow Sequence.__iter__; IndefiniteFrozenList has no usable .data, so use identity.
+        items = value.data if type(value) is IndefiniteList else value
+        encode = encoder.encode
+        for item in items:
+            encode(item)
+        encoder.write(b"\xff")
+    elif isinstance(value, IndefiniteString):
+        _write_indefinite_string(encoder, value)
+    elif isinstance(value, IndefiniteDict):
+        encoder.write(b"\xbf")
+        for item_key, item_value in value.items():
+            encoder.encode(item_key)
+            encoder.encode(item_value)
         encoder.write(b"\xff")
     elif isinstance(value, ByteString):
-        if len(value.value) > 64:
-            encoder.write(b"\x5f")
-            for i in range(0, len(value.value), 64):
-                imax = min(i + 64, len(value.value))
-                encoder.encode(value.value[i:imax])
-            encoder.write(b"\xff")
+        inner = value.value
+        if isinstance(inner, IndefiniteByteString):
+            # The wrapped value remembers how it arrived, so reuse those chunks.
+            _write_indefinite_string(encoder, inner)
+        elif len(inner) > 64:
+            # Too long for a definite byte string, so fall back to the 64 byte
+            # chunks Cardano uses.
+            _write_indefinite_string(encoder, IndefiniteByteString(inner))
         else:
-            encoder.encode(value.value)
+            encoder.encode(inner)
     elif isinstance(value, RawCBOR):
         encoder.write(value.cbor)
     elif isinstance(value, FrozenList):
@@ -255,6 +489,388 @@ def default_encoder(
         encoder.encode(dict(value))
     else:
         encoder.encode(value.to_validated_primitive())
+
+
+def _encode_indefinite_list(encoder: CBOREncoder, value: IndefiniteList) -> None:
+    encoder.write(b"\x9f")
+    # A plain IndefiniteList is a UserList: iterate its storage directly rather than
+    # through the slow Sequence.__iter__. IndefiniteFrozenList has no usable .data.
+    items = value.data if type(value) is IndefiniteList else value
+    encode = encoder.encode
+    for item in items:
+        encode(item)
+    encoder.write(b"\xff")
+
+
+def _encode_indefinite_dict(encoder: CBOREncoder, value: IndefiniteDict) -> None:
+    encoder.write(b"\xbf")
+    encode = encoder.encode
+    for item_key, item_value in value.items():
+        encode(item_key)
+        encode(item_value)
+    encoder.write(b"\xff")
+
+
+# Per-type writers for the indefinite-length types, producing the same bytes as the
+# matching branches of :func:`default_encoder` without its isinstance cascade. cbor2
+# looks encoders up by exact type, so every concrete class is listed.
+ENCODERS: Dict[type, Callable[[CBOREncoder, Any], None]] = {
+    IndefiniteList: _encode_indefinite_list,
+    IndefiniteFrozenList: _encode_indefinite_list,
+    IndefiniteByteString: _write_indefinite_string,
+    IndefiniteTextString: _write_indefinite_string,
+    IndefiniteDict: _encode_indefinite_dict,
+    IndefiniteFrozenDict: _encode_indefinite_dict,
+}
+
+
+def dumps(obj: Any, **kwargs: Any) -> bytes:
+    """Encode CBOR while preserving PyCardano's indefinite-length types.
+
+    Encoders passed in ``encoders`` take precedence. When a custom ``default`` is
+    given, the indefinite-length types are routed through it as well.
+    """
+    default = kwargs.get("default") or default_encoder
+    kwargs["default"] = default
+    extra = kwargs.pop("encoders", None)
+    if default is default_encoder:
+        if not extra:
+            return _cbor2_dumps(obj, encoders=ENCODERS, **kwargs)
+        encoders = {**ENCODERS, **extra}
+    else:
+        encoders = dict(extra or {})
+        for indefinite_type in _INDEFINITE_TYPES:
+            # cbor2 encodes these natively as their definite-length base types, so
+            # each one has to be claimed explicitly for the representation to survive.
+            encoders.setdefault(indefinite_type, default)
+    return _cbor2_dumps(obj, encoders=encoders, **kwargs)
+
+
+def _decode_ordered_set(value: Any, immutable: bool) -> CBORTag:
+    return CBORTag(258, value)
+
+
+@dataclass(frozen=True)
+class _CBORShape:
+    major_type: int
+    indefinite: bool = False
+    children: tuple = ()
+    # Byte length of each chunk, for indefinite-length strings only.
+    chunks: tuple = ()
+
+
+# Major types that decode to a scalar. They carry no representation choice worth
+# restoring, so every occurrence can share one shape instance instead of allocating
+# a new one per decoded item.
+_SCALAR_MAJOR_TYPES = frozenset((0, 1, 2, 3, 7))
+_SCALAR_SHAPES = {
+    major_type: _CBORShape(major_type) for major_type in _SCALAR_MAJOR_TYPES
+}
+
+
+def _read_argument(payload: memoryview, offset: int, subtype: int) -> tuple[int, int]:
+    if subtype < 24:
+        return subtype, offset
+
+    length = 1 << (subtype - 24)
+    return int.from_bytes(payload[offset : offset + length], "big"), offset + length
+
+
+def _scan_cbor(payload: memoryview, offset: int = 0) -> tuple[_CBORShape, int]:
+    initial_byte = payload[offset]
+    offset += 1
+    major_type, subtype = divmod(initial_byte, 32)
+
+    if subtype == 31:
+        argument = None
+    else:
+        argument, offset = _read_argument(payload, offset, subtype)
+
+    if major_type in (0, 1, 7):
+        return _SCALAR_SHAPES[major_type], offset
+
+    if major_type in (2, 3):
+        if argument is None:
+            # Chunks of an indefinite string are always definite strings of the same
+            # major type, so their headers can be read directly.
+            chunk_lengths: List[int] = []
+            while payload[offset] != 0xFF:
+                chunk_subtype = payload[offset] % 32
+                offset += 1
+                chunk_length, offset = _read_argument(payload, offset, chunk_subtype)
+                chunk_lengths.append(chunk_length)
+                offset += chunk_length
+            return (
+                _CBORShape(major_type, True, (), tuple(chunk_lengths)),
+                offset + 1,
+            )
+
+        return _SCALAR_SHAPES[major_type], offset + argument
+
+    if major_type == 4:
+        array_children: List[_CBORShape] = []
+        if argument is None:
+            while payload[offset] != 0xFF:
+                child, offset = _scan_cbor(payload, offset)
+                array_children.append(child)
+            offset += 1
+        else:
+            for _ in range(argument):
+                child, offset = _scan_cbor(payload, offset)
+                array_children.append(child)
+
+        return _CBORShape(major_type, argument is None, tuple(array_children)), offset
+
+    if major_type == 5:
+        map_children: List[tuple[_CBORShape, _CBORShape]] = []
+        if argument is None:
+            while payload[offset] != 0xFF:
+                key, offset = _scan_cbor(payload, offset)
+                item, offset = _scan_cbor(payload, offset)
+                map_children.append((key, item))
+            offset += 1
+        else:
+            for _ in range(argument):
+                key, offset = _scan_cbor(payload, offset)
+                item, offset = _scan_cbor(payload, offset)
+                map_children.append((key, item))
+
+        return _CBORShape(major_type, argument is None, tuple(map_children)), offset
+
+    child, offset = _scan_cbor(payload, offset)
+    return _CBORShape(major_type, children=(child,)), offset
+
+
+def _apply_cbor_shape(value: Any, shape: _CBORShape, immutable: bool = False) -> Any:
+    major_type = shape.major_type
+
+    if major_type in _SCALAR_MAJOR_TYPES:
+        if shape.indefinite:
+            if major_type == 2 and isinstance(value, (bytes, bytearray)):
+                return IndefiniteByteString(bytes(value), shape.chunks)
+            if major_type == 3 and isinstance(value, str):
+                return IndefiniteTextString(value, shape.chunks)
+        return value
+
+    if major_type == 4:
+        # A semantic decoder may have replaced the array with an unrelated object, so
+        # only walk into it when the decoded value still looks like the array we scanned.
+        if not isinstance(value, (list, tuple)) or len(value) != len(shape.children):
+            return value
+
+        array_items = [
+            _apply_cbor_shape(item, item_shape, immutable)
+            for item, item_shape in zip(value, shape.children)
+        ]
+        if shape.indefinite:
+            if immutable:
+                frozen_items = IndefiniteFrozenList(array_items)
+                frozen_items.freeze()
+                return frozen_items
+            return IndefiniteList(array_items)
+
+        return tuple(array_items) if immutable else array_items
+
+    if major_type == 5:
+        if not isinstance(value, (dict, FrozenDict)):
+            return value
+
+        if len(value) != len(shape.children):
+            # Entries were lost on the way in, which is what duplicate keys do: a
+            # decoded map holds one entry per distinct key, so the scanned shapes can
+            # no longer be matched to the values they came from. The keys are still
+            # correct, so hand the map back as decoded rather than guessing, which
+            # would attribute a shape to the wrong value. The representation of what
+            # is nested inside is not recoverable either way, which is why loads()
+            # rejects duplicate keys unless a caller opts in.
+            return value
+
+        paired_items = zip(value.items(), shape.children)
+        mapped_items = {
+            _apply_cbor_shape(key, key_shape, immutable=True): _apply_cbor_shape(
+                item, item_shape, immutable
+            )
+            for (key, item), (key_shape, item_shape) in paired_items
+        }
+        if shape.indefinite:
+            return (
+                IndefiniteFrozenDict(mapped_items)
+                if immutable
+                else IndefiniteDict(mapped_items)
+            )
+
+        return FrozenDict(mapped_items) if immutable else mapped_items
+
+    if major_type == 6:
+        if isinstance(value, CBORTag):
+            child = _apply_cbor_shape(value.value, shape.children[0], immutable)
+            return CBORTag(value.tag, child)
+
+        # A semantic decoder consumed the tag and returned its content directly (the
+        # self-describe tag is decoded this way). The scanned child shape describes
+        # what is left, and the guards above ignore it if the decoder returned
+        # something else entirely.
+        return _apply_cbor_shape(value, shape.children[0], immutable)
+
+    return value
+
+
+class _DeferToScan(Exception):
+    """Raised inside the hooked decode for input whose result only the scan reproduces."""
+
+
+_new_object = object.__new__
+
+
+def _hook_array(value: Any, indefinite: bool) -> Any:
+    if not indefinite:
+        return value
+    if type(value) is not list:
+        # Decoded as immutable: inside a map key, or the content of a cbor2 built-in
+        # tag, whose decoder consumes it. IndefiniteFrozenList compares and hashes
+        # like the tuple, so cbor2's duplicate key check sees the keys the scan
+        # route's cbor2 pass sees.
+        frozen = IndefiniteFrozenList(value)
+        frozen.freeze()
+        return frozen
+    # The state IndefiniteList(value) builds, without copying a list nothing else
+    # references.
+    wrapped = _new_object(IndefiniteList)
+    wrapped.data = value
+    return wrapped
+
+
+def _hook_string(value: Union[bytes, str], chunks: tuple) -> IndefiniteString:
+    if isinstance(value, bytes):
+        return IndefiniteByteString(value, chunks)
+    return IndefiniteTextString(value, chunks)
+
+
+def _hook_map(value: Any) -> IndefiniteDict:
+    if type(value) is not dict:
+        # Decoded as immutable, as above. IndefiniteFrozenDict compares and hashes
+        # like cbor2's frozendict for the same reason.
+        return IndefiniteFrozenDict(value)
+    return IndefiniteDict(value)
+
+
+def _defer_to_scan(value: Any, immutable: bool) -> Any:
+    raise _DeferToScan
+
+
+def _decode_self_describe(value: Any, immutable: bool) -> Any:
+    # cbor2's built-in decoder for this tag decodes the content as immutable even
+    # outside of map keys. A registered decoder receives it decoded for its position.
+    return value
+
+
+# Tags whose decoded value no longer mirrors the wire structure in the way the scan
+# route expects: shared references (28, 29) resolve to an object the scan does not
+# revisit, and regular expressions (35) and MIME messages (36) keep the decoded
+# string inside the result. Deferring keeps both routes identical for them.
+_HOOKED_SEMANTIC_DECODERS = {
+    258: _decode_ordered_set,
+    55799: _decode_self_describe,
+    28: _defer_to_scan,
+    29: _defer_to_scan,
+    35: _defer_to_scan,
+    36: _defer_to_scan,
+}
+
+
+# Passed as keyword arguments that cbor2 builds without these hooks do not accept.
+_DECODE_HOOKS: Dict[str, Any] = {
+    "array_hook": _hook_array,
+    "indefinite_string_hook": _hook_string,
+    "indefinite_map_hook": _hook_map,
+}
+
+
+def _cbor2_has_decode_hooks() -> bool:
+    """Whether cbor2 reports array, indefinite string and indefinite map framing
+    through decode hooks, and decodes unknown tag content as mutable outside of map
+    keys. The hooked decode relies on both."""
+    try:
+        value = cbor2.loads(b"\xd8\x79\x81\x5f\xff", **_DECODE_HOOKS)
+    except TypeError:
+        return False
+    return (
+        isinstance(value, CBORTag)
+        and type(value.value) is list
+        and type(value.value[0]) is IndefiniteByteString
+    )
+
+
+_HAS_DECODE_HOOKS = _cbor2_has_decode_hooks()
+
+# How many hooked decodes fell back to the scan route, by reason: "deferred" for input
+# only the scan reproduces, "invalid" for input that fails to decode.
+_HOOKED_DECODE_FALLBACKS: Dict[str, int] = {"deferred": 0, "invalid": 0}
+
+
+def _loads_hooked(payload: bytes) -> Any:
+    """Decode in a single cbor2 pass, building indefinite-length types in the hooks."""
+    stream = BytesIO(payload)
+    value = cbor2.CBORDecoder(
+        stream,
+        semantic_decoders=_HOOKED_SEMANTIC_DECODERS,
+        allow_duplicate_keys=False,
+        **_DECODE_HOOKS,
+    ).decode()
+    if stream.read(1):
+        raise _DeferToScan
+    return value
+
+
+def _loads_scan(payload: bytes, **kwargs: Any) -> Any:
+    """Decode with cbor2, then restore representation from a byte scan of the input."""
+    semantic_decoders = dict(kwargs.pop("semantic_decoders", {}))
+    semantic_decoders.setdefault(258, _decode_ordered_set)
+    # Duplicate keys collapse into a single entry on decode, which loses data and
+    # makes the original encoding impossible to reproduce. Reject them by default.
+    kwargs.setdefault("allow_duplicate_keys", False)
+    try:
+        value = cbor2.loads(payload, semantic_decoders=semantic_decoders, **kwargs)
+    except cbor2.CBORDecodeError as exc:
+        raise CBORDeserializeException(*exc.args) from exc
+    shape, offset = _scan_cbor(memoryview(payload))
+    if offset != len(payload):
+        raise DeserializeException(
+            f"Trailing CBOR data: {len(payload) - offset} unexpected byte(s) follow "
+            f"the top level value."
+        )
+    return _apply_cbor_shape(value, shape)
+
+
+def loads(payload: bytes, **kwargs: Any) -> Any:
+    """Decode CBOR while preserving order and indefinite-length containers.
+
+    Duplicate map keys are rejected by default. They collapse into a single entry on
+    decode, which loses data and makes the original encoding impossible to reproduce.
+    Pass ``allow_duplicate_keys=True`` to decode such a payload anyway; the keys come
+    back correct, but the representation of that map and anything nested inside it is
+    not preserved, so re-encoding will not reproduce the input bytes.
+
+    When the installed cbor2 reports indefinite-length framing through decode hooks,
+    the representation is built during the single cbor2 pass. Otherwise, when cbor2
+    options are passed, and for any input the hooked decode does not accept, the byte
+    scan restores it after decoding. Both routes return the same values and raise the
+    same exceptions.
+    """
+    if _HAS_DECODE_HOOKS and not kwargs:
+        try:
+            return _loads_hooked(payload)
+        except cbor2.CBORDecodeError as exc:
+            # cbor2 wraps exceptions raised in hooks and semantic decoders. Input the
+            # hooked decode defers on, and invalid input, take the scan route, which
+            # produces the result, or the exception, for it.
+            reason = (
+                "deferred" if isinstance(exc.__cause__, _DeferToScan) else "invalid"
+            )
+            _HOOKED_DECODE_FALLBACKS[reason] += 1
+        except _DeferToScan:
+            _HOOKED_DECODE_FALLBACKS["invalid"] += 1
+    return _loads_scan(payload, **kwargs)
 
 
 @typechecked
@@ -304,11 +920,41 @@ class CBORSerializable:
             SerializeException: When the object or its elements could not be converted to
                 CBOR primitive types.
         """
+        # Delegate to a private, *un-annotated* worker. The public method keeps its
+        # ``-> Primitive`` annotation (and the top-level typeguard return check), but the
+        # recursive descent runs through ``_to_primitive`` which has no annotations, so
+        # typeguard does not re-validate the (large) ``Primitive`` Union return type for
+        # every node of the tree. The produced value is byte-for-byte identical.
+        return self._to_primitive()
+
+    def _to_primitive(self):
+        # NOTE: intentionally un-annotated so the ``@typechecked`` class decorator does
+        # not wrap this hot recursive worker with a return-type check.
         result = self.to_shallow_primitive()
 
         def _dfs(value, freeze=False):
+            tv = type(value)
+            # Fast path for scalar leaves (the large majority of nodes), skipping the
+            # isinstance cascade below.
+            if tv in _SCALAR_TYPES:
+                return value
             if isinstance(value, CBORSerializable):
+                # Preserve polymorphic dispatch: subclasses that override
+                # ``to_primitive`` must run their override (and its own type check).
+                # For everything that uses the base implementation, recurse through the
+                # cheap un-annotated worker to avoid redundant typeguard return checks.
+                if type(value).to_primitive is CBORSerializable.to_primitive:
+                    return _dfs(value._to_primitive(), freeze)
                 return _dfs(value.to_primitive(), freeze)
+            elif isinstance(value, IndefiniteDict):
+                # Rebuild through a plain dict (IndefiniteFrozenDict rejects item
+                # assignment) and keep the indefinite-length header when frozen.
+                _items = {
+                    _dfs(k, freeze=True): _dfs(v, freeze) for k, v in value.items()
+                }
+                if freeze or isinstance(value, IndefiniteFrozenDict):
+                    return IndefiniteFrozenDict(_items)
+                return IndefiniteDict(_items)
             elif isinstance(value, (dict, OrderedDict, defaultdict)):
                 _dict = type(value)()
                 if hasattr(value, "default_factory"):
@@ -328,7 +974,11 @@ class CBORSerializable:
             elif isinstance(
                 value, (IndefiniteFrozenList, FrozenList, IndefiniteList, list)
             ):
-                _list = [_dfs(v, freeze) for v in value]
+                # Iterate the underlying storage for a plain IndefiniteList (a UserList)
+                # to avoid the slow collections.abc.Sequence.__iter__ generator. Must use
+                # an identity check: IndefiniteFrozenList is a subclass with no usable .data.
+                src = value.data if tv is IndefiniteList else value
+                _list = [_dfs(v, freeze) for v in src]
 
                 already_frozen = isinstance(value, (IndefiniteFrozenList, FrozenList))
                 should_freeze = already_frozen or freeze
@@ -359,7 +1009,7 @@ class CBORSerializable:
         Raises:
             InvalidDataException: When the data is invalid.
         """
-        type_hints = get_type_hints(self.__class__)
+        type_hints = _cached_type_hints(self.__class__)
 
         def _check_recursive(value, type_hint):
             if type_hint is Any:
@@ -401,7 +1051,7 @@ class CBORSerializable:
                     f"got {repr(field_value)} instead."
                 )
 
-    def to_validated_primitive(self) -> Primitive:
+    def to_validated_primitive(self):
         """Convert the instance and its elements to CBOR primitives recursively with data validated by :meth:`validate`
         method.
 
@@ -412,6 +1062,9 @@ class CBORSerializable:
             SerializeException: When the object or its elements could not be converted to
                 CBOR primitive types.
         """
+        # NOTE: intentionally un-annotated return type so the ``@typechecked`` class
+        # decorator does not re-validate the result against the large ``Primitive`` Union.
+        # ``to_primitive`` (called below) already return-checks the value exactly once.
         self.validate()
         return self.to_primitive()
 
@@ -539,7 +1192,7 @@ class CBORSerializable:
 
         assert isinstance(payload, bytes)
 
-        value = cbor2.loads(payload)
+        value = loads(payload)
 
         return cls.from_primitive(value)
 
@@ -668,35 +1321,69 @@ class CBORSerializable:
             return cls.from_json(f.read())
 
 
-def _restore_dataclass_field(
-    f: Field, v: Primitive
-) -> Union[Primitive, CBORSerializable]:
-    """Try to restore a value back to its original type based on information given in field.
+# Resolving type hints and introspecting from_primitive signatures is expensive and
+# is otherwise repeated on every (de)serialization. Both depend only on the class, so
+# cache them. WeakKeyDictionary lets dynamically-created classes be garbage collected.
+_TYPE_HINTS_CACHE: "WeakKeyDictionary[type, Dict[str, Any]]" = WeakKeyDictionary()
+_ACCEPTS_TYPE_ARGS_CACHE: "WeakKeyDictionary[type, bool]" = WeakKeyDictionary()
 
-    Args:
-        f (dataclass_field): A data class field.
-        v (:const:`Primitive`): A CBOR primitive.
 
-    Returns:
-        Union[:const:`Primitive`, CBORSerializable]: A CBOR primitive or a CBORSerializable.
+def _cached_type_hints(cls: type) -> Dict[str, Any]:
+    """Return ``get_type_hints(cls)``, memoized per class."""
+    hints = _TYPE_HINTS_CACHE.get(cls)
+    if hints is None:
+        hints = get_type_hints(cls)
+        _TYPE_HINTS_CACHE[cls] = hints
+    return hints
+
+
+def _accepts_type_args(t: type) -> bool:
+    """Whether ``t.from_primitive`` declares a ``type_args`` parameter, memoized per class.
+
+    ``t`` may be a typing generic alias (e.g. ``OrderedSet[int]``) which is not always
+    weakly referenceable, so only concrete classes are cached.
     """
+    if not isclass(t):
+        return "type_args" in getfullargspec(t.from_primitive).args  # type: ignore[attr-defined]
+    accepts = _ACCEPTS_TYPE_ARGS_CACHE.get(t)
+    if accepts is None:
+        accepts = "type_args" in getfullargspec(t.from_primitive).args
+        _ACCEPTS_TYPE_ARGS_CACHE[t] = accepts
+    return accepts
 
-    if "object_hook" in f.metadata:
-        return f.metadata["object_hook"](v)
-    return _restore_typed_primitive(cast(Any, f.type), v)
+
+_FIELDS_CACHE: "WeakKeyDictionary[type, tuple]" = WeakKeyDictionary()
 
 
-def _restore_typed_primitive(
-    t: typing.Type, v: Primitive
-) -> Union[Primitive, CBORSerializable]:
-    """Try to restore a value back to its original type based on information given in field.
+def _cached_fields(cls: type) -> tuple:
+    """Return ``dataclasses.fields(cls)``, memoized per class. The field set is
+    class-invariant, so recomputing it on every (de)serialization is wasted work."""
+    flds = _FIELDS_CACHE.get(cls)
+    if flds is None:
+        flds = fields(cls)
+        _FIELDS_CACHE[cls] = flds
+    return flds
 
-    Args:
-        f (type): A type
-        v (:const:`Primitive`): A CBOR primitive.
 
-    Returns:
-        Union[:const:`Primitive`, CBORSerializable]: A CBOR primitive or a CBORSerializable.
+# A "decode plan" is a callable ``plan(v) -> restored`` that resolves the per-field
+# type dispatch once and is then reused for every value of that field type. The
+# dispatch (issubclass / __origin__ / isinstance / try-except chains) depends only on
+# the field TYPE, not on the value, so it is hoisted out of the per-value hot path.
+#
+# Plans are memoized per type. The cache is a WeakKeyDictionary so dynamically-created
+# classes (and the typing aliases that reference them, e.g. ``List[SomeClass]``) are
+# collected with their owning class. Types that are not weakly referenceable fall back
+# to building the plan on the fly without caching, preserving behavior exactly.
+_DECODE_PLAN_CACHE: "WeakKeyDictionary[Any, Callable[[Any], Any]]" = WeakKeyDictionary()
+
+
+def _build_decode_plan(t: typing.Type) -> Callable[[Any], Any]:
+    """Resolve the decode strategy for type ``t`` once and return a ``plan(v)`` callable.
+
+    The returned callable reproduces exactly the branch of the original
+    ``_restore_typed_primitive`` chain that ``t`` would have taken, including the same
+    DeserializeException cases, the same Union fallback order, and list/dict/Optional
+    handling and IndefiniteList preservation.
     """
 
     is_cbor_serializable = False
@@ -711,61 +1398,314 @@ def _restore_typed_primitive(
             except TypeError:
                 pass
 
-    if t is Any or (t in PRIMITIVE_TYPES and isinstance(v, t)):
-        return v
-    elif is_cbor_serializable:
-        if "type_args" in getfullargspec(t.from_primitive).args:
+    # NOTE: the original chain tests ``t is Any or (t in PRIMITIVE_TYPES and
+    # isinstance(v, t))`` first. For ``Any`` the value always passes through. For a
+    # primitive type, the value passes through only when ``isinstance(v, t)`` holds,
+    # otherwise the original code falls through to the remaining branches (which, for a
+    # primitive ``t``, ultimately raise). We must preserve that fall-through, so primitive
+    # types that are ALSO special-cased below (ByteString, IndefiniteList) resolve to the
+    # combined behavior rather than a pure pass-through.
+    if t is Any:
+        return _identity
+
+    in_primitive = t in PRIMITIVE_TYPES
+
+    if is_cbor_serializable:
+        # ``t`` is a CBORSerializable (possibly a generic alias). Resolve type_args once.
+        # ``from_primitive`` and ``args`` are bound once here and captured by the closure,
+        # so the per-value path does no attribute lookup or argspec work.
+        from_primitive = t.from_primitive
+        if _accepts_type_args(t):
             args = typing.get_args(t)
-            return t.from_primitive(v, type_args=args)
+
+            def plan(v):
+                return from_primitive(v, type_args=args)
+
         else:
-            return t.from_primitive(v)
-    elif hasattr(t, "__origin__") and (t.__origin__ is list):
+
+            def plan(v):
+                return from_primitive(v)
+
+        if (
+            in_primitive
+        ):  # pragma: no cover - no CBORSerializable type is a PRIMITIVE_TYPE
+            # Defensive mirror of the original short-circuit for a CBORSerializable that
+            # is also a primitive type. No such type exists, so this never executes.
+            def plan_primitive_cbor(v, _t=t, _plan=plan):
+                return v if isinstance(v, _t) else _plan(v)
+
+            return plan_primitive_cbor
+        return plan
+
+    has_origin = hasattr(t, "__origin__")
+    origin = t.__origin__ if has_origin else None
+
+    if has_origin and origin is list:
         t_args = t.__args__
-        if len(t_args) != 1:
+        if len(t_args) != 1:  # pragma: no cover - typing guarantees exactly one arg
+            # Defensive: defer the error to call time to match the original.
+            def plan_bad_list(v, _t_args=t_args):
+                raise DeserializeException(
+                    f"List types need exactly one type argument, but got {_t_args}"
+                )
+
+            return plan_bad_list
+        sub_plan = _decode_plan(t_args[0])
+
+        def plan_list(v, _sub=sub_plan):
+            # Tolerate the ``tuple`` cbor2 6.x yields for arrays nested in a CBORTag
+            # value (immutable decode); the original feat/cbor2 path normalized it to a
+            # ``list``. IndefiniteList is a list subclass and is preserved as-is.
+            if not isinstance(v, (list, tuple, IndefiniteList)):
+                raise DeserializeException(f"Expected type list but got {type(v)}")
+            restored = [_sub(w) for w in v]
+            if isinstance(v, tuple):
+                return list(restored)
+            return v.__class__(restored)
+
+        if (
+            in_primitive
+        ):  # pragma: no cover - a List[...] alias is never a PRIMITIVE_TYPE
+
+            def plan_primitive_list(v, _t=t, _plan=plan_list):
+                return v if isinstance(v, _t) else _plan(v)
+
+            return plan_primitive_list
+        return plan_list
+
+    if isclass(t) and t == ByteString:
+        # ByteString is in PRIMITIVE_TYPES, so the original returns ``v`` unchanged when
+        # ``isinstance(v, ByteString)``; only a raw ``bytes`` reaches the ByteString
+        # branch and gets wrapped. Anything else raises.
+        def plan_bytestring(v):
+            if isinstance(v, ByteString):
+                return v
+            if not isinstance(v, bytes):
+                raise DeserializeException(f"Expected type bytes but got {type(v)}")
+            return ByteString(v)
+
+        return plan_bytestring
+
+    if has_origin and origin is dict:
+        t_args = t.__args__
+        if len(t_args) != 2:  # pragma: no cover - typing guarantees exactly two args
+
+            def plan_bad_dict(v, _t_args=t_args):
+                raise DeserializeException(
+                    f"Dict types need exactly two type arguments, but got {_t_args}"
+                )
+
+            return plan_bad_dict
+        key_plan = _decode_plan(t_args[0])
+        val_plan = _decode_plan(t_args[1])
+
+        def plan_dict(v, _kp=key_plan, _vp=val_plan):
+            # Tolerate the cbor2 6.x ``frozendict`` for maps nested in a CBORTag value.
+            if not isinstance(v, (dict, FrozenDict)):
+                raise DeserializeException(f"Expected dict type but got {type(v)}")
+            return {_kp(key): _vp(val) for key, val in v.items()}
+
+        if (
+            in_primitive
+        ):  # pragma: no cover - a Dict[...] alias is never a PRIMITIVE_TYPE
+
+            def plan_primitive_dict(v, _t=t, _plan=plan_dict):
+                return v if isinstance(v, _t) else _plan(v)
+
+            return plan_primitive_dict
+        return plan_dict
+
+    if has_origin and (origin is Union or origin is Optional):
+        t_args = t.__args__
+        sub_plans = [_decode_plan(a) for a in t_args]
+
+        def plan_union(v, _subs=sub_plans, _t_args=t_args):
+            for sub in _subs:
+                try:
+                    return sub(v)
+                except DeserializeException:
+                    pass
             raise DeserializeException(
-                f"List types need exactly one type argument, but got {t_args}"
+                f"Cannot deserialize object: \n{v}\n in any valid type from {_t_args}."
             )
-        t_subtype = t_args[0]
-        if not isinstance(v, (list, IndefiniteList)):
-            raise DeserializeException(f"Expected type list but got {type(v)}")
-        v_list = [_restore_typed_primitive(t_subtype, w) for w in v]
-        return v.__class__(v_list)
-    elif isclass(t) and t == ByteString:
-        if not isinstance(v, bytes):
-            raise DeserializeException(f"Expected type bytes but got {type(v)}")
-        return ByteString(v)
-    elif hasattr(t, "__origin__") and (t.__origin__ is dict):
-        t_args = t.__args__
-        if len(t_args) != 2:
-            raise DeserializeException(
-                f"Dict types need exactly two type arguments, but got {t_args}"
-            )
-        key_t = t_args[0]
-        val_t = t_args[1]
-        if not isinstance(v, dict):
-            raise DeserializeException(f"Expected dict type but got {type(v)}")
-        return {
-            _restore_typed_primitive(key_t, key): _restore_typed_primitive(val_t, val)
-            for key, val in v.items()
-        }
-    elif hasattr(t, "__origin__") and (
-        t.__origin__ is Union or t.__origin__ is Optional
-    ):
-        t_args = t.__args__
-        for t in t_args:
+
+        return plan_union
+
+    if isclass(t) and issubclass(t, IndefiniteList):
+        # IndefiniteList is in PRIMITIVE_TYPES: original returns ``v`` unchanged when it
+        # is already an instance; otherwise it constructs ``t(v)``.
+        def plan_indefinite(v, _t=t):
+            if isinstance(v, _t):
+                return v
             try:
-                return _restore_typed_primitive(t, v)
-            except DeserializeException:
-                pass
-        raise DeserializeException(
-            f"Cannot deserialize object: \n{v}\n in any valid type from {t_args}."
-        )
-    elif isclass(t) and issubclass(t, IndefiniteList):
-        try:
-            return t(v)
-        except TypeError:
-            raise DeserializeException(f"Can not initialize IndefiniteList from {v}")
-    raise DeserializeException(f"Cannot deserialize object: \n{v}\n to type {t}.")
+                return _t(v)
+            except TypeError:
+                raise DeserializeException(
+                    f"Can not initialize IndefiniteList from {v}"
+                )
+
+        return plan_indefinite
+
+    if in_primitive:
+        # Plain primitive type (int, bytes, str, ...): pass through when the value
+        # matches, otherwise the original chain raised at the end.
+        def plan_primitive(v, _t=t):
+            if isinstance(v, _t):
+                return v
+            raise DeserializeException(
+                f"Cannot deserialize object: \n{v}\n to type {_t}."
+            )
+
+        return plan_primitive
+
+    def plan_unsupported(v, _t=t):
+        raise DeserializeException(f"Cannot deserialize object: \n{v}\n to type {_t}.")
+
+    return plan_unsupported
+
+
+_UNION_ORIGINS: tuple = (Union,) + (
+    (types.UnionType,) if hasattr(types, "UnionType") else ()
+)
+
+
+def _contains_union(t: Any) -> bool:
+    """Whether ``t`` is a ``Union`` or has one among its (nested) type arguments."""
+    if typing.get_origin(t) in _UNION_ORIGINS:
+        return True
+    return any(_contains_union(a) for a in typing.get_args(t))
+
+
+def _decode_plan(t: typing.Type) -> Callable[[Any], Any]:
+    """Return a memoized decode plan for ``t``, building it on first use.
+
+    Types containing a ``Union`` are not shared through the cache: ``Union`` equality
+    and hash ignore member order (``Union[A, B] == Union[B, A]``), but a union plan
+    tries its members in declaration order, so a cached plan for one ordering would
+    be served for the other. Each field still memoizes its own plan through
+    ``_lazy_field_handler``.
+    """
+    if _contains_union(t):
+        return _build_decode_plan(t)
+    try:
+        plan = _DECODE_PLAN_CACHE.get(t)
+    except TypeError:  # pragma: no cover - real field types are hashable
+        # ``t`` is not hashable; should not happen for real field types, but be safe.
+        return _build_decode_plan(t)
+    if plan is not None:
+        return plan
+    plan = _build_decode_plan(t)
+    try:
+        _DECODE_PLAN_CACHE[t] = plan
+    except TypeError:  # pragma: no cover - real field types are weakly referenceable
+        # ``t`` is not weakly referenceable on this interpreter; skip caching.
+        pass
+    return plan
+
+
+def _lazy_field_handler(t: typing.Type) -> Callable[[Any], Any]:
+    """Return a handler ``h(v)`` that decodes a field value of type ``t``.
+
+    The decode plan for ``t`` is resolved on first use rather than eagerly, exactly
+    mirroring the original lazy behavior: a field that is never decoded (e.g. an absent
+    optional whose annotation cannot even be turned into a plan) never triggers plan
+    construction. After the first call the resolved plan is invoked directly.
+    """
+    box: List[Callable[[Any], Any]] = []
+
+    def handler(v):
+        if box:
+            return box[0](v)
+        plan = _decode_plan(t)
+        box.append(plan)
+        return plan(v)
+
+    return handler
+
+
+def _restore_typed_primitive(
+    t: typing.Type, v: Primitive
+) -> Union[Primitive, CBORSerializable]:
+    """Try to restore a value back to its original type based on information given in field.
+
+    Args:
+        f (type): A type
+        v (:const:`Primitive`): A CBOR primitive.
+
+    Returns:
+        Union[:const:`Primitive`, CBORSerializable]: A CBOR primitive or a CBORSerializable.
+    """
+    return _decode_plan(t)(v)
+
+
+# Per-class plan for restoring an ArrayCBORSerializable from a list of primitives. Each
+# entry is ``(field_name, handler)`` where ``handler(v)`` restores one field's value.
+# Resolving the field list, type hints, and the per-field decode strategy depends only on
+# the class, so it is computed once and reused for every instance.
+_ARRAY_FIELD_PLAN_CACHE: (
+    "WeakKeyDictionary[type, List[typing.Tuple[str, Callable[[Any], Any]]]]"
+) = WeakKeyDictionary()
+
+
+def _array_field_plan(
+    cls: type,
+) -> List[typing.Tuple[str, Callable[[Any], Any]]]:
+    plan = _ARRAY_FIELD_PLAN_CACHE.get(cls)
+    if plan is not None:
+        return plan
+    type_hints = _cached_type_hints(cls)
+    plan = []
+    for f in _cached_fields(cls):
+        if not f.init:
+            continue
+        # Preserve the original lazy resolution of the (possibly string) annotation to a
+        # concrete type, including the in-place mutation of ``f.type`` other code relies on.
+        if not isclass(f.type):
+            f.type = type_hints[f.name]
+        if "object_hook" in f.metadata:
+            hook = f.metadata["object_hook"]
+            handler: Callable[[Any], Any] = hook
+        else:
+            handler = _lazy_field_handler(cast(Any, f.type))
+        plan.append((f.name, handler))
+    try:
+        _ARRAY_FIELD_PLAN_CACHE[cls] = plan
+    except TypeError:  # pragma: no cover - real classes are weakly referenceable
+        pass
+    return plan
+
+
+# Per-class plan for restoring a MapCBORSerializable. Maps each CBOR key to
+# ``(field_name, handler)`` where ``handler(v)`` restores the value for that field.
+_MAP_FIELD_PLAN_CACHE: (
+    "WeakKeyDictionary[type, Dict[Any, typing.Tuple[str, Callable[[Any], Any]]]]"
+) = WeakKeyDictionary()
+
+
+def _map_field_plan(
+    cls: type,
+) -> Dict[Any, typing.Tuple[str, Callable[[Any], Any]]]:
+    plan = _MAP_FIELD_PLAN_CACHE.get(cls)
+    if plan is not None:
+        return plan
+    type_hints = _cached_type_hints(cls)
+    plan = {}
+    for f in _cached_fields(cls):
+        if not f.init:  # pragma: no cover - map serializable fields are init fields
+            continue
+        key = f.metadata.get("key", f.name)
+        if not isclass(f.type):
+            f.type = type_hints[f.name]
+        if "object_hook" in f.metadata:
+            handler: Callable[[Any], Any] = f.metadata["object_hook"]
+        else:
+            handler = _lazy_field_handler(cast(Any, f.type))
+        plan[key] = (f.name, handler)
+    try:
+        _MAP_FIELD_PLAN_CACHE[cls] = plan
+    except TypeError:  # pragma: no cover - real classes are weakly referenceable
+        pass
+    return plan
 
 
 ArrayBase = TypeVar("ArrayBase", bound="ArrayCBORSerializable")
@@ -842,7 +1782,7 @@ class ArrayCBORSerializable(CBORSerializable):
                 types.
         """
         primitives = []
-        for f in fields(self):
+        for f in _cached_fields(type(self)):
             val = getattr(self, f.name)
             if val is None and f.metadata.get("optional"):
                 continue
@@ -866,18 +1806,13 @@ class ArrayCBORSerializable(CBORSerializable):
         Raises:
             DeserializeException: When the object could not be restored from primitives.
         """
-        all_fields = [f for f in fields(cls) if f.init]
+        field_plan = _array_field_plan(cls)
 
-        restored_vals = []
-        type_hints = get_type_hints(cls)
-        for f, v in zip(all_fields, values):
-            if not isclass(f.type):
-                f.type = type_hints[f.name]
-            v = _restore_dataclass_field(f, v)
-            restored_vals.append(v)
+        restored_vals = [handler(v) for (_, handler), v in zip(field_plan, values)]
         obj = cls(*restored_vals)
-        for i in range(len(all_fields), len(values)):
-            setattr(obj, f"unknown_field{i - len(all_fields)}", values[i])
+        n_fields = len(field_plan)
+        for i in range(n_fields, len(values)):
+            setattr(obj, f"unknown_field{i - n_fields}", values[i])
         return obj
 
     def __repr__(self):
@@ -947,7 +1882,7 @@ class MapCBORSerializable(CBORSerializable):
 
     def to_shallow_primitive(self) -> Primitive:
         primitives = {}
-        for f in fields(self):
+        for f in _cached_fields(type(self)):
             if "key" in f.metadata:
                 key = f.metadata["key"]
             else:
@@ -975,19 +1910,15 @@ class MapCBORSerializable(CBORSerializable):
         Raises:
             :class:`pycardano.exception.DeserializeException`: When the object could not be restored from primitives.
         """
-        all_fields = {f.metadata.get("key", f.name): f for f in fields(cls) if f.init}
+        field_plan = _map_field_plan(cls)
 
         kwargs = {}
-        type_hints = get_type_hints(cls)
         for key in values:
-            if key not in all_fields:
+            entry = field_plan.get(key)
+            if entry is None:
                 raise DeserializeException(f"Unexpected map key {key} in CBOR.")
-            f = all_fields[key]
-            v = values[key]
-            if not isclass(f.type):
-                f.type = type_hints[f.name]
-            v = _restore_dataclass_field(f, v)
-            kwargs[f.name] = v
+            field_name, handler = entry
+            kwargs[field_name] = handler(values[key])
         return cls(**kwargs)
 
     def __repr__(self):
@@ -1084,8 +2015,8 @@ class DictCBORSerializable(CBORSerializable):
         return dict(sorted(self.data.items(), key=lambda x: _get_sortable_val(x[0])))
 
     @classmethod
-    @limit_primitive_type(dict)
-    def from_primitive(cls: Type[DictBase], value: dict) -> DictBase:
+    @limit_primitive_type(dict, FrozenDict)
+    def from_primitive(cls: Type[DictBase], value: Union[dict, FrozenDict]) -> DictBase:
         """Restore a primitive value to its original class type.
 
         Args:
@@ -1109,7 +2040,7 @@ class DictCBORSerializable(CBORSerializable):
                 cls.VALUE_TYPE.from_primitive(v)  # type: ignore
                 if isclass(cls.VALUE_TYPE)
                 and issubclass(cls.VALUE_TYPE, CBORSerializable)
-                else v
+                else _normalize_immutable(v)
             )
             restored[k] = v
         return restored
@@ -1141,7 +2072,7 @@ class OrderedSet(Generic[T], CBORSerializable):
         use_tag: bool = True,
     ):
         super().__init__()
-        self._dict: Dict[bytes, int] = {}
+        self._dict: Dict[Any, int] = {}
         self._list: List[T] = []
         self._use_tag = use_tag
         self._is_indefinite_list = False
@@ -1149,11 +2080,35 @@ class OrderedSet(Generic[T], CBORSerializable):
             self._is_indefinite_list = isinstance(iterable, IndefiniteList)
             self.extend(iterable)
 
+    # Sentinel used to namespace CBOR-bytes de-dup keys (for unhashable elements) so
+    # they can never collide with a hashable element used directly as a dict key.
+    _CBOR_KEY = object()
+
+    def _dedup_key(self, item):
+        """De-duplication key for an element. Hashable elements (the common case:
+        TransactionInput, key hashes, etc.) are used directly as the dict key — fast,
+        and consistent with their value equality. Unhashable elements (e.g. list-valued
+        plutus data) fall back to their CBOR bytes, the original behavior, namespaced by
+        a sentinel so they cannot collide with a hashable key."""
+        try:
+            hash(item)
+        except RecursionError:
+            raise
+        except (TypeError, RuntimeError):
+            # TypeError: ordinary unhashable value. RuntimeError: cbor2 6.x raises this
+            # for a CBORTag whose value is not hashable.
+            return (self._CBOR_KEY, dumps(item, default=default_encoder))
+        return item
+
     def append(self, item: T) -> None:
-        if item in self:
+        # Compute the de-dup key once. Membership check + insertion previously each
+        # re-encoded the element via dumps(), which dominated decode of set-heavy
+        # transactions; hashable elements now avoid CBOR encoding entirely.
+        key = self._dedup_key(item)
+        if key in self._dict:
             return
         self._list.append(item)
-        self._dict[dumps(item, default=default_encoder)] = len(self._list) - 1
+        self._dict[key] = len(self._list) - 1
 
     def extend(self, items: Iterable[T]) -> None:
         self._is_indefinite_list = isinstance(items, IndefiniteList)
@@ -1161,9 +2116,10 @@ class OrderedSet(Generic[T], CBORSerializable):
             self.append(item)
 
     def remove(self, item: T) -> None:
-        if item not in self:
+        key = self._dedup_key(item)
+        if key not in self._dict:
             return
-        index = self._dict.pop(dumps(item, default=default_encoder))
+        index = self._dict.pop(key)
         self._list.pop(index)
         # Update the indices in the dictionary
         for key, idx in self._dict.items():
@@ -1171,7 +2127,7 @@ class OrderedSet(Generic[T], CBORSerializable):
                 self._dict[key] = idx - 1
 
     def __contains__(self, item: object) -> bool:
-        return dumps(item, default=default_encoder) in self._dict
+        return self._dedup_key(item) in self._dict
 
     def __iter__(self):
         return iter(self._list)
@@ -1219,9 +2175,10 @@ class OrderedSet(Generic[T], CBORSerializable):
         type_arg = type_args[0] if type_args else None
 
         if isinstance(value, CBORTag) and value.tag == 258:
+            inner = value.value
             if isclass(type_arg) and issubclass(type_arg, CBORSerializable):
-                value.value = [type_arg.from_primitive(v) for v in value.value]
-            return cls(value.value, use_tag=True)
+                inner = [type_arg.from_primitive(v) for v in value.value]
+            return cls(inner, use_tag=True)
 
         use_tag = isinstance(value, set)
 

@@ -1,9 +1,11 @@
 import json
 import os
 import tempfile
-from collections import defaultdict, deque
+from collections import UserList, defaultdict, deque
 from copy import deepcopy
 from dataclasses import dataclass, field
+from decimal import Decimal
+from fractions import Fraction
 from test.pycardano.util import check_two_way_cbor
 from typing import (
     Any,
@@ -34,8 +36,9 @@ from pycardano import (
     TransactionWitnessSet,
     VerificationKey,
     VerificationKeyWitness,
+    serialization,
 )
-from pycardano.cbor import cbor2
+from pycardano.cbor import FrozenDict, cbor2
 from pycardano.exception import (
     DeserializeException,
     InvalidKeyTypeException,
@@ -48,13 +51,20 @@ from pycardano.serialization import (
     CBORSerializable,
     CodedSerializable,
     DictCBORSerializable,
+    Indefinite,
+    IndefiniteByteString,
+    IndefiniteFrozenDict,
     IndefiniteList,
+    IndefiniteString,
+    IndefiniteTextString,
     MapCBORSerializable,
     NonEmptyOrderedSet,
     OrderedSet,
     RawCBOR,
     default_encoder,
+    dumps,
     limit_primitive_type,
+    loads,
 )
 
 
@@ -1074,44 +1084,295 @@ def test_ordered_set_as_key_in_dict():
     check_two_way_cbor(d)
 
 
-def test_indefinite_list_highjacking_does_not_break_cbor2():
+def test_indefinite_list_as_map_key_round_trip():
     ls = IndefiniteFrozenList(["hello"])
     ls.freeze()
     a = {ls: 1}
-    encoded = cbor2.dumps(a, default=default_encoder)
-    decoded = cbor2.loads(encoded)
+    encoded = dumps(a, default=default_encoder)
+    decoded = loads(encoded)
     assert isinstance(list(decoded.keys())[0], IndefiniteList)
+    assert dumps(decoded, default=default_encoder) == encoded
 
 
-def test_definite_list_highjacking_does_not_break_cbor2():
+def test_definite_list_as_map_key_round_trip():
     ls = FrozenList(["hello"])
     ls.freeze()
     a = {ls: 1}
-    encoded = cbor2.dumps(a, default=default_encoder)
-    decoded = cbor2.loads(encoded)
+    encoded = dumps(a, default=default_encoder)
+    decoded = loads(encoded)
     assert isinstance(list(decoded.keys())[0], (list, tuple))
+    assert dumps(decoded, default=default_encoder) == encoded
 
 
-def test_indefinite_list_highjacking_does_not_break_cbor2_datum():
+def test_indefinite_list_in_tagged_map_key_round_trip():
     ls = IndefiniteFrozenList(["hello"])
     ls.freeze()
     datum = CBORTag(251, ls)
     a = {datum: 1}
-    encoded = cbor2.dumps(a, default=default_encoder)
-    decoded = cbor2.loads(encoded)
+    encoded = dumps(a, default=default_encoder)
+    decoded = loads(encoded)
     assert isinstance(list(decoded.keys())[0], CBORTag)
     assert isinstance(list(decoded.keys())[0].value, IndefiniteList)
+    assert dumps(decoded, default=default_encoder) == encoded
 
 
-def test_definite_list_highjacking_does_not_break_cbor2_datum():
+def test_definite_list_in_tagged_map_key_round_trip():
     ls = FrozenList(["hello"])
     ls.freeze()
     datum = CBORTag(251, ls)
     a = {datum: 1}
-    encoded = cbor2.dumps(a, default=default_encoder)
-    decoded = cbor2.loads(encoded)
+    encoded = dumps(a, default=default_encoder)
+    decoded = loads(encoded)
     assert isinstance(list(decoded.keys())[0], CBORTag)
     assert isinstance(list(decoded.keys())[0].value, (list, tuple))
+    assert dumps(decoded, default=default_encoder) == encoded
+
+
+@pytest.mark.parametrize(
+    "cbor_hex",
+    [
+        pytest.param("80", id="empty-definite-array"),
+        pytest.param("9fff", id="empty-indefinite-array"),
+        pytest.param("8101", id="definite-array"),
+        pytest.param("9f01ff", id="indefinite-array"),
+        pytest.param("819f01ff", id="indefinite-array-in-definite-array"),
+        pytest.param("9f8101ff", id="definite-array-in-indefinite-array"),
+        pytest.param("a1018102", id="definite-array-as-map-value"),
+        pytest.param("a1019f02ff", id="indefinite-array-as-map-value"),
+        pytest.param("a1810102", id="definite-array-as-map-key"),
+        pytest.param("a19f01ff02", id="indefinite-array-as-map-key"),
+        pytest.param("d8799f01ff", id="indefinite-array-in-plutus-tag"),
+        pytest.param("d879819f01ff", id="nested-arrays-in-plutus-tag"),
+        pytest.param("d901029f0102ff", id="indefinite-array-in-set-tag"),
+        pytest.param("a1d8799f01ff02", id="tagged-indefinite-array-as-map-key"),
+    ],
+)
+def test_array_representation_byte_exact_round_trip(cbor_hex):
+    """Preserve definite/indefinite array choices in canonical CBOR."""
+    encoded = bytes.fromhex(cbor_hex)
+    assert dumps(loads(encoded)) == encoded
+
+
+@pytest.mark.parametrize(
+    ("array_header", "length"),
+    [
+        pytest.param("97", 23, id="one-byte-header-maximum"),
+        pytest.param("9818", 24, id="two-byte-header-minimum"),
+        pytest.param("98ff", 255, id="two-byte-header-maximum"),
+        pytest.param("990100", 256, id="three-byte-header-minimum"),
+        pytest.param("99ffff", 65535, id="three-byte-header-maximum"),
+        pytest.param("9a00010000", 65536, id="five-byte-header-minimum"),
+    ],
+)
+def test_definite_array_length_boundary_byte_exact_round_trip(array_header, length):
+    encoded = bytes.fromhex(array_header) + b"\x00" * length
+    decoded = loads(encoded)
+    assert len(decoded) == length
+    assert dumps(decoded) == encoded
+
+
+@pytest.mark.parametrize("length", [0, 1, 23, 24, 255, 256])
+def test_indefinite_array_item_count_byte_exact_round_trip(length):
+    encoded = b"\x9f" + b"\x00" * length + b"\xff"
+    decoded = loads(encoded)
+    assert len(decoded) == length
+    assert dumps(decoded) == encoded
+
+
+def test_duplicate_map_keys_are_rejected():
+    """A collapsed duplicate key cannot be re-encoded to the original bytes."""
+    # {1: [2], 1: [2 indefinite]} -- decoding keeps one entry, losing the other.
+    encoded = bytes.fromhex("a2018102019f02ff")
+
+    with pytest.raises(cbor2.CBORDecodeError):
+        loads(encoded)
+    with pytest.raises(DeserializeException):
+        loads(encoded)
+
+
+@pytest.mark.parametrize(
+    "encoded",
+    [
+        # {[1]: 2, [_ 1]: 3}: the same key written as a definite and an indefinite array.
+        "a28101029f01ff03",
+        # {{1: 2}: 3, {_ 1: 2}: 4}: the same key written as a definite and an indefinite map.
+        "a2a1010203bf0102ff04",
+        # {121([_ 1]): 2, 121([1]): 3}: Constr keys differing only in framing.
+        "a2d8799f01ff02d879810103",
+    ],
+)
+def test_duplicate_keys_differing_only_in_framing_are_rejected(encoded):
+    with pytest.raises(DeserializeException):
+        loads(bytes.fromhex(encoded))
+
+
+def test_indefinite_map_keys_compare_like_their_definite_framing():
+    key_list = loads(bytes.fromhex("a19f0102ff00"))
+    (list_key,) = key_list
+    assert isinstance(list_key, IndefiniteFrozenList)
+    assert list_key == (1, 2) and (1, 2) == list_key and not list_key != (1, 2)
+    assert hash(list_key) == hash((1, 2))
+    assert key_list[(1, 2)] == 0
+
+    key_map = loads(bytes.fromhex("a1bf0102ff00"))
+    (map_key,) = key_map
+    assert isinstance(map_key, IndefiniteFrozenDict)
+    assert map_key == FrozenDict({1: 2})
+    assert hash(map_key) == hash(FrozenDict({1: 2}))
+    with pytest.raises(TypeError):
+        map_key |= {3: 4}
+
+
+def test_indefinite_list_iterates_its_items():
+    assert list(IndefiniteList([1, 2, 3])) == [1, 2, 3]
+
+
+def test_duplicate_map_keys_allowed_explicitly_keep_their_keys():
+    """Opting into duplicate keys yields the decoded map, not a mis-shaped one.
+
+    The dropped entry makes the original encoding unrecoverable, so the surviving
+    value keeps no array shape and re-encoding does not reproduce the input.
+    """
+    # {1: [2], 1: [2 indefinite]} -- one entry survives, carrying the later value.
+    encoded = bytes.fromhex("a2018102019f02ff")
+
+    decoded = loads(encoded, allow_duplicate_keys=True)
+
+    assert decoded == {1: [2]}
+    assert dumps(decoded) == bytes.fromhex("a1018102")
+
+
+def test_trailing_bytes_raise_deserialize_exception():
+    with pytest.raises(DeserializeException, match="Trailing CBOR data"):
+        loads(bytes.fromhex("0102"))
+
+
+def test_self_describe_tag_content_is_mutable():
+    """cbor2 6 decodes tag content as immutable; the shape pass restores it."""
+    decoded = loads(bytes.fromhex("d9d9f7820102"))
+
+    assert isinstance(decoded, list)
+    assert decoded == [1, 2]
+
+
+def test_self_describe_tag_preserves_indefinite_array():
+    decoded = loads(bytes.fromhex("d9d9f79f0102ff"))
+
+    assert isinstance(decoded, IndefiniteList)
+    assert dumps(decoded) == bytes.fromhex("9f0102ff")
+
+
+@pytest.mark.parametrize(
+    ("cbor_hex", "expected"),
+    [
+        pytest.param("d81e820102", Fraction(1, 2), id="tag30-fraction"),
+        pytest.param("c249010000000000000000", 2**64, id="tag2-bignum"),
+        pytest.param("c48221196ab3", Decimal("273.15"), id="tag4-decimal"),
+    ],
+)
+def test_consumed_tags_keep_their_decoded_value(cbor_hex, expected):
+    """A semantic decoder replaces the tag content, so no array shape applies."""
+    assert loads(bytes.fromhex(cbor_hex)) == expected
+
+
+@pytest.mark.parametrize(
+    "cbor_hex",
+    [
+        pytest.param("5f4101ff", id="indefinite-byte-string"),
+        pytest.param("5fff", id="empty-indefinite-byte-string"),
+        pytest.param("5f41014102ff", id="multi-chunk-byte-string"),
+        pytest.param("7f6161ff", id="indefinite-text-string"),
+        pytest.param("7f62c3a96162ff", id="indefinite-text-string-multibyte"),
+        pytest.param("bf0102ff", id="indefinite-map"),
+        pytest.param("bfff", id="empty-indefinite-map"),
+        pytest.param("bf01bf0203ffff", id="nested-indefinite-maps"),
+        pytest.param("a15f4101ff02", id="indefinite-byte-string-as-map-key"),
+        pytest.param("a1bf0102ff03", id="indefinite-map-as-map-key"),
+        pytest.param("81bf0102ff", id="indefinite-map-in-array"),
+        pytest.param("d8799f5f4101ffff", id="chunked-byte-string-in-plutus-tag"),
+    ],
+)
+def test_indefinite_string_and_map_byte_exact_round_trip(cbor_hex):
+    """Indefinite strings and maps must survive a decode/encode cycle unchanged."""
+    encoded = bytes.fromhex(cbor_hex)
+
+    assert dumps(loads(encoded)) == encoded
+
+
+def test_chunked_datum_keeps_its_ledger_hash():
+    """A >64 byte Plutus byte string arrives chunked; re-encoding must not move it."""
+    chunked = bytes.fromhex(
+        "d8799f5f5840" + bytes(range(64)).hex() + "48" + "00" * 8 + "ffff"
+    )
+
+    restored = RawPlutusData.from_cbor(chunked)
+
+    assert restored.to_cbor() == chunked
+
+
+def test_indefinite_byte_string_behaves_like_bytes():
+    decoded = loads(bytes.fromhex("5f41014102ff"))
+
+    assert isinstance(decoded, bytes)
+    assert decoded == b"\x01\x02"
+    assert hash(decoded) == hash(b"\x01\x02")
+    assert decoded.chunks == (1, 1)
+
+
+@pytest.mark.parametrize(
+    "cbor_hex",
+    [
+        pytest.param("9f01ff", id="list"),
+        pytest.param("5f4101ff", id="byte-string"),
+        pytest.param("7f6161ff", id="text-string"),
+        pytest.param("bf0102ff", id="map"),
+    ],
+)
+def test_every_indefinite_type_shares_the_marker_base(cbor_hex):
+    """default_encoder dispatches on Indefinite, so each type must carry it."""
+    assert isinstance(loads(bytes.fromhex(cbor_hex)), Indefinite)
+
+
+def test_indefinite_map_key_is_hashable_and_immutable():
+    decoded = loads(bytes.fromhex("a1bf0102ff03"))
+    key = next(iter(decoded))
+
+    assert isinstance(key, dict)
+    assert key == {1: 2}
+    with pytest.raises(TypeError):
+        key[3] = 4
+
+
+def test_indefinite_map_key_survives_to_primitive():
+    """A map key that is an indefinite-length map is rebuilt, not mutated in place."""
+    from pycardano.metadata import Metadata
+
+    original = bytes.fromhex("a101a1bf0102ff03")
+    holder = Metadata.from_cbor(original)
+
+    assert holder.to_cbor() == original
+    assert deepcopy(holder).to_cbor() == original
+
+
+def test_indefinite_strings_survive_deep_copy():
+    byte_string = IndefiniteByteString(b"\x01\x02", (1, 1))
+    text_string = IndefiniteTextString("ab", (1, 1))
+
+    assert deepcopy(byte_string).chunks == (1, 1)
+    assert deepcopy(text_string).chunks == (1, 1)
+
+
+def test_chunk_lengths_must_match_the_value():
+    with pytest.raises(ValueError, match="do not add up"):
+        IndefiniteByteString(b"\x01\x02", (1,))
+
+
+def test_byte_string_field_reuses_the_chunks_it_was_decoded_with():
+    """ByteString defaults to 64 byte chunks, but must honour an unusual encoding."""
+    original = bytes.fromhex("5f41014102ff")
+    wrapped = ByteString(loads(original))
+
+    assert dumps(wrapped, default=default_encoder) == original
 
 
 def test_ordered_set_as_key_in_dict_indefinite_list():
@@ -1136,7 +1397,10 @@ def test_preserve_indefinite_list():
 
     a = MyTest(my_list)
 
-    assert isinstance(MyTest.from_cbor(a.to_cbor()).a, IndefiniteList)
+    encoded = a.to_cbor()
+    restored = MyTest.from_cbor(encoded)
+    assert isinstance(restored.a, IndefiniteList)
+    assert restored.to_cbor() == encoded
 
 
 def test_decode_array_with_24_or_more_items():
@@ -1176,3 +1440,182 @@ def test_liqwid_tx():
         cbor_hex = json.load(f).get("cborHex")
     tx = Transaction.load("test/resources/cbors/liqwid.json")
     assert tx.to_cbor().hex() == cbor_hex
+
+
+def _representation(value):
+    """Types, values and chunk lengths of a decoded tree, for comparing decodes."""
+    if isinstance(value, IndefiniteString):
+        return type(value), value, value.chunks
+    if isinstance(value, CBORTag):
+        return type(value), value.tag, _representation(value.value)
+    if isinstance(value, (list, tuple, UserList)):
+        return type(value), [_representation(item) for item in value]
+    if isinstance(value, dict):
+        return type(value), [
+            (_representation(k), _representation(v)) for k, v in value.items()
+        ]
+    return type(value), value
+
+
+@pytest.mark.parametrize(
+    "cbor_hex",
+    [
+        "d8799f5f5840" + "aa" * 64 + "48" + "bb" * 8 + "ffff",
+        "9f809fff80a0bfff5fff7fffff",
+        "5f4040ff",
+        "7f62c3a96161ff",
+        "bf5f4101ff9f01ffff",
+        "a17f6161ffbf0102ff",
+        "a19f01ff02",
+        "a1bf0102ff03",
+        "a1d8799f01ff02",
+        "d901029f0102ff",
+        "a1d90102818001",
+        "d9d9f7820102",
+        "d9d9f79f0102ff",
+        "c25f41014100ff",
+        "82d81c9f01ffd81d00",
+        "d8237f63616263ff",
+        "a201020103",
+        "a29f01ff02810103",
+        "a1d8799f01ff02",
+        "a2d8799f01ff02d879810103",
+        "a1bf0102ff03",
+        "a2a1010203bf0102ff04",
+        "a1d8799fbf9f01ff02ffff03",
+        "0001",
+        "8201",
+        "ff",
+    ],
+)
+def test_decode_routes_agree(cbor_hex):
+    """loads matches the scan route exactly, whichever route the cbor2 build allows."""
+    from pycardano.serialization import _loads_scan
+
+    encoded = bytes.fromhex(cbor_hex)
+    outcomes = []
+    for decode in (loads, _loads_scan):
+        try:
+            decoded = decode(encoded)
+            outcomes.append((_representation(decoded), dumps(decoded)))
+        except Exception as error:
+            outcomes.append((type(error), str(error)))
+
+    assert outcomes[0] == outcomes[1]
+
+
+@pytest.mark.skipif(
+    not serialization._HAS_DECODE_HOOKS, reason="cbor2 has no indefinite-length hooks"
+)
+def test_hooked_decode_does_not_scan(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("the byte scan ran")
+
+    monkeypatch.setattr(serialization, "_loads_scan", fail)
+    encoded = bytes.fromhex(
+        "d8799f5f5840" + "aa" * 64 + "48" + "bb" * 8 + "ffbf0102ffff"
+    )
+
+    decoded = loads(encoded)
+
+    assert isinstance(decoded.value, IndefiniteList)
+    assert decoded.value[0].chunks == (64, 8)
+    assert type(decoded.value[1]) is serialization.IndefiniteDict
+    assert dumps(decoded) == encoded
+
+
+@pytest.mark.skipif(
+    not serialization._HAS_DECODE_HOOKS, reason="cbor2 has no indefinite-length hooks"
+)
+def test_hooked_decode_handles_indefinite_map_keys_without_scanning(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("the byte scan ran")
+
+    monkeypatch.setattr(serialization, "_loads_scan", fail)
+    # 121([{121([_ 121([_ h'', h''])]): 1, {_ 2: 3}: 4}]): Constr keys, as in a Plutus
+    # map keyed by an asset class, and an indefinite map key.
+    encoded = bytes.fromhex("d87981a2d8799fd8799f4040ffff01bf0203ff04")
+
+    decoded = loads(encoded)
+
+    constr_key, map_key = decoded.value[0]
+    assert type(constr_key.value) is IndefiniteFrozenList
+    assert type(map_key) is IndefiniteFrozenDict
+    assert dumps(decoded) == encoded
+
+
+def _union_order_classes():
+    @dataclass
+    class A(PlutusData):
+        CONSTR_ID = 0
+        f: int
+
+    @dataclass
+    class B(PlutusData):
+        CONSTR_ID = 0
+        f: int
+
+    @dataclass
+    class AB(PlutusData):
+        CONSTR_ID = 1
+        v: Union[A, B]
+
+    @dataclass
+    class BA(PlutusData):
+        CONSTR_ID = 1
+        v: Union[B, A]
+
+    return A, B, AB, BA
+
+
+@pytest.mark.parametrize("ab_first", [True, False])
+def test_union_field_tries_members_in_declared_order(ab_first):
+    # Union[A, B] == Union[B, A], yet each field must try its own members in order,
+    # whichever class is decoded first.
+    A, B, AB, BA = _union_order_classes()
+    encoded = AB(A(5)).to_cbor()
+    order = [(AB, A), (BA, B)] if ab_first else [(BA, B), (AB, A)]
+    for cls, expected in order:
+        assert type(cls.from_cbor(encoded).v) is expected
+
+
+def test_ordered_set_dedup_propagates_recursion_error():
+    class TooDeep:
+        def __hash__(self):
+            raise RecursionError("maximum recursion depth exceeded")
+
+    with pytest.raises(RecursionError):
+        OrderedSet([TooDeep()])
+
+
+@pytest.mark.parametrize("first", [0, 1])
+def test_union_member_order_is_per_field(first):
+    """Union[A, B] == Union[B, A], so decode plans must not be shared between fields
+    that list the same members in a different order: each field tries its own members
+    in its own declared order, whichever field is decoded first."""
+
+    @dataclass
+    class _A(ArrayCBORSerializable):
+        x: int
+
+    @dataclass
+    class _B(ArrayCBORSerializable):
+        x: int
+
+    @dataclass
+    class _AB(ArrayCBORSerializable):
+        v: Union[_A, _B]
+        vs: list[Union[_A, _B]]
+
+    @dataclass
+    class _BA(ArrayCBORSerializable):
+        v: Union[_B, _A]
+        vs: list[Union[_B, _A]]
+
+    primitive = [[5], [[6]]]
+    expected = {_AB: _A, _BA: _B}
+    holders = [_AB, _BA] if first == 0 else [_BA, _AB]
+    for holder in holders:
+        restored = holder.from_primitive(primitive)
+        assert type(restored.v) is expected[holder]
+        assert type(restored.vs[0]) is expected[holder]

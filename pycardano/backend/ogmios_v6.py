@@ -1,5 +1,6 @@
+import inspect
 import time
-from typing import Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 from cachetools import Cache, LRUCache, TTLCache, func
 from ogmios.client import Client as OgmiosClient
@@ -18,8 +19,6 @@ from pycardano.backend.kupo import KupoChainContextExtension
 from pycardano.hash import DatumHash, ScriptHash
 from pycardano.network import Network
 from pycardano.plutus import (
-    PLUTUS_V1_COST_MODEL,
-    PLUTUS_V2_COST_MODEL,
     ExecutionUnits,
     PlutusScript,
 )
@@ -38,6 +37,30 @@ ALONZO_COINS_PER_UTXO_WORD = 34482
 DEFAULT_REFETCH_INTERVAL = 1000
 
 __all__ = ["OgmiosV6ChainContext", "OgmiosChainContext", "KupoOgmiosV6ChainContext"]
+
+
+# Ogmios v7 renamed this protocol parameter; ogmios-python only knows the v6 name.
+_RENAMED_PROTOCOL_PARAMETERS = {
+    "maxReferenceScriptsSizePerTransaction": "maxReferenceScriptsSize",
+}
+
+_KNOWN_PROTOCOL_PARAMETERS = frozenset(
+    inspect.signature(OgmiosProtocolParameters.__init__).parameters
+) - {"self"}
+
+
+def _normalize_protocol_parameters_response(response: Any) -> Any:
+    """Map an Ogmios v6 or v7 protocol parameters reply onto the fields
+    ``ogmios.datatypes.ProtocolParameters`` accepts."""
+    result = response.get("result") if isinstance(response, dict) else None
+    if not isinstance(result, dict):
+        return response
+    normalized = {}
+    for key, value in result.items():
+        key = _RENAMED_PROTOCOL_PARAMETERS.get(key, key)
+        if key in _KNOWN_PROTOCOL_PARAMETERS:
+            normalized[key] = value
+    return {**response, "result": normalized}
 
 
 class OgmiosV6ChainContext(ChainContext):
@@ -150,7 +173,12 @@ class OgmiosV6ChainContext(ChainContext):
         with OgmiosClient(
             self.host, self.port, self.path, self.secure, self.additional_headers
         ) as client:
-            protocol_parameters, _ = client.query_protocol_parameters.execute()
+            query = client.query_protocol_parameters
+            query.send()
+            response = _normalize_protocol_parameters_response(client.receive())
+            protocol_parameters, _ = query._parse_QueryProtocolParameters_response(
+                response
+            )
             pyc_protocol_params = ProtocolParameters(
                 min_fee_constant=protocol_parameters.min_fee_constant.lovelace,
                 min_fee_coefficient=protocol_parameters.min_fee_coefficient,
@@ -364,26 +392,25 @@ class OgmiosV6ChainContext(ChainContext):
     def _parse_cost_models(self, plutus_cost_models):
         ogmios_cost_models = plutus_cost_models or {}
 
+        # Ogmios returns each cost model as an array of operation costs already
+        # in the ledger's canonical parameter order. The script integrity hash
+        # is computed over that canonical order, so it MUST be preserved. Key
+        # each entry by its zero-padded position rather than zipping against a
+        # name list: keying by name (and sorting those names) permutes the costs
+        # away from canonical order, producing a wrong script integrity hash that
+        # passes `evaluateTransaction` but is rejected on submit.
         cost_models = {}
-        if "plutus:v1" in ogmios_cost_models:
-            cost_models["PlutusV1"] = dict(
-                zip(
-                    sorted(PLUTUS_V1_COST_MODEL.keys()),
-                    ogmios_cost_models["plutus:v1"].copy(),
-                )
-            )
-        if "plutus:v2" in ogmios_cost_models:
-            cost_models["PlutusV2"] = dict(
-                zip(
-                    sorted(PLUTUS_V2_COST_MODEL.keys()),
-                    ogmios_cost_models["plutus:v2"].copy(),
-                )
-            )
-        if "plutus:v3" in ogmios_cost_models:
-            cost_models["PlutusV3"] = {}
-            width = len(f'{len(ogmios_cost_models["plutus:v3"])}')
-            for i, v in enumerate(ogmios_cost_models["plutus:v3"].copy()):
-                cost_models["PlutusV3"][f"{i:0{width}d}"] = v
+        for ogmios_key, pycardano_key in (
+            ("plutus:v1", "PlutusV1"),
+            ("plutus:v2", "PlutusV2"),
+            ("plutus:v3", "PlutusV3"),
+        ):
+            if ogmios_key in ogmios_cost_models:
+                op_costs = ogmios_cost_models[ogmios_key]
+                width = len(f"{len(op_costs)}")
+                cost_models[pycardano_key] = {
+                    f"{i:0{width}d}": v for i, v in enumerate(op_costs)
+                }
         return cost_models
 
 

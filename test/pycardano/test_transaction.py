@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 from dataclasses import dataclass
@@ -5,6 +6,7 @@ from fractions import Fraction
 from test.pycardano.util import check_two_way_cbor
 
 import pytest
+from nacl.signing import SigningKey as NACLSigningKey
 from typeguard import TypeCheckError
 
 from pycardano import ParameterChangeAction
@@ -13,7 +15,13 @@ from pycardano.exception import InvalidDataException, InvalidOperationException
 from pycardano.hash import SCRIPT_HASH_SIZE, ScriptHash, TransactionId
 from pycardano.key import PaymentKeyPair, PaymentSigningKey, VerificationKey
 from pycardano.nativescript import ScriptPubkey
-from pycardano.plutus import PlutusData, PlutusV1Script, PlutusV2Script, datum_hash
+from pycardano.plutus import (
+    PlutusData,
+    PlutusV1Script,
+    PlutusV2Script,
+    RawPlutusData,
+    datum_hash,
+)
 from pycardano.transaction import (
     Asset,
     AssetName,
@@ -25,6 +33,23 @@ from pycardano.transaction import (
     Value,
 )
 from pycardano.witness import TransactionWitnessSet, VerificationKeyWitness
+
+
+def test_asset_multiasset_to_shallow_with_zeros():
+    # A zero-valued entry forces the deepcopy/normalize path in to_shallow_primitive
+    # (the fast path skips it only when there is nothing to strip).
+    a = Asset()
+    a[AssetName(b"tok")] = 0
+    a[AssetName(b"tok2")] = 5
+    # normalize() strips the zero entry; output must not contain it.
+    assert a.to_primitive() == {b"tok2": 5}
+
+    ma = MultiAsset()
+    z = Asset()
+    z[AssetName(b"x")] = 0
+    z[AssetName(b"y")] = 1
+    ma[ScriptHash(b"\x00" * SCRIPT_HASH_SIZE)] = z
+    assert ma.to_primitive() == {b"\x00" * SCRIPT_HASH_SIZE: {b"y": 1}}
 
 
 def test_transaction_input():
@@ -699,6 +724,95 @@ def test_decode_param_update_proposal_tx():
     assert tx.transaction_body.proposal_procedures[
         0
     ].gov_action.protocol_param_update.treasury_growth_rate == Fraction(1, 10)
+
+
+def test_sign_dex_transaction_with_raw_plutus_data_inline_datum():
+    # Regression for https://github.com/python-cardano/pycardano/issues/402
+    #
+    # Wallets like Eternl export unsigned DEX swap CBORs that contain outputs with
+    # RawPlutusData inline datums (indefinite-length encoded). Before fixes #474 and #479,
+    # round-tripping such a transaction corrupted the body CBOR, producing a different hash
+    # and making any externally-computed signature unverifiable.
+    #
+    # This test uses the Liqwid DEX transaction (signed, Conway era) as a representative
+    # fixture: it contains two outputs with complex inline Plutus datums.
+    with open("test/resources/cbors/liqwid.json") as f:
+        cbor_hex = json.load(f)["cborHex"]
+
+    tx = Transaction.from_cbor(cbor_hex)
+
+    # The tx body must round-trip to identical bytes so the hash is stable.
+    assert tx.to_cbor_hex() == cbor_hex, "Full transaction CBOR did not round-trip"
+
+    # Both outputs carry inline datums decoded from complex indefinite-length Plutus data.
+    outputs_with_datum = [o for o in tx.transaction_body.outputs if o.datum is not None]
+    assert len(outputs_with_datum) == 2
+
+    # The transaction id is derived from blake2b-256 of the body CBOR.
+    # If the body encodes differently after decode, this id would change.
+    expected_id = TransactionId.from_primitive(
+        "1c280d01277784ce94c2fb14a5c97c96f80c08d0d812da4ecbd1d78397d03dab"
+    )
+    assert tx.id == expected_id
+
+    # Signing the body hash must produce a verifiable signature.
+    sk = PaymentSigningKey.from_json("""{
+        "type": "GenesisUTxOSigningKey_ed25519",
+        "description": "Genesis Initial UTxO Signing Key",
+        "cborHex": "5820093be5cd3987d0c9fd8854ef908f7746b69e2d73320db6dc0f780d81585b84c2"
+    }""")
+    body_hash = tx.transaction_body.hash()
+    signature = sk.sign(body_hash)
+    # Verify the signature is valid against the body hash using nacl directly.
+    nacl_vk = NACLSigningKey(sk.payload).verify_key
+    nacl_vk.verify(body_hash, signature)
+
+
+def test_sign_round_tripped_transaction_with_chunked_datum_bytestring():
+    # Regression for https://github.com/python-cardano/pycardano/issues/402
+    #
+    # The fixture above covers a datum whose byte strings all fit in a single
+    # definite-length chunk. Real DEX and escrow datums carry longer values - a COSE
+    # signature, a long hash - and the ledger rejects a definite-length byte string
+    # over 64 bytes, so those arrive split into chunks. Decoding used to drop the chunk
+    # boundaries, so re-encoding the body moved its hash and any signature computed
+    # over the original body no longer verified.
+    address = Address.from_primitive(
+        "addr_test1qqqt0pru382hy9vjlsxv3ye02z50sfvt8xunscg5pgden77z73dpdfng2ctw2ekqp"
+        "lqgrljelz7h4dneac27nn3qx3rqqpavzj"
+    )
+    datum = RawPlutusData.from_dict(
+        {"constructor": 0, "fields": [{"bytes": "ab" * 182}]}
+    )
+    body = TransactionBody(
+        inputs=[TransactionInput(TransactionId(b"\x11" * 32), 0)],
+        outputs=[
+            TransactionOutput(address, Value(5000000), datum=datum, post_alonzo=True)
+        ],
+        fee=200000,
+    )
+
+    # A wallet exports the unsigned transaction; the signature is made over the body
+    # hash as it stands at that point.
+    unsigned_cbor_hex = Transaction(body, TransactionWitnessSet()).to_cbor_hex()
+    sk = PaymentSigningKey.from_json("""{
+        "type": "GenesisUTxOSigningKey_ed25519",
+        "description": "Genesis Initial UTxO Signing Key",
+        "cborHex": "5820093be5cd3987d0c9fd8854ef908f7746b69e2d73320db6dc0f780d81585b84c2"
+    }""")
+    signature = sk.sign(body.hash())
+
+    restored = Transaction.from_cbor(unsigned_cbor_hex)
+
+    assert bytes.fromhex("5f5840") in bytes.fromhex(
+        unsigned_cbor_hex
+    ), "long bytes were not chunked"
+    assert restored.to_cbor_hex() == unsigned_cbor_hex
+    assert restored.transaction_body.hash() == body.hash()
+
+    # The signature made before the round trip must still verify afterwards.
+    nacl_vk = NACLSigningKey(sk.payload).verify_key
+    nacl_vk.verify(restored.transaction_body.hash(), signature)
 
 
 def test_decode_byron_transaction():

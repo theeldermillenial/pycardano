@@ -12,7 +12,6 @@ from nacl.hash import blake2b
 from pprintpp import pformat
 
 from pycardano.address import Address
-from pycardano.cbor import cbor2
 from pycardano.certificate import Certificate
 from pycardano.exception import InvalidDataException
 from pycardano.governance import ProposalProcedure, VotingProcedures
@@ -40,8 +39,10 @@ from pycardano.serialization import (
     OrderedSet,
     Primitive,
     default_encoder,
+    dumps,
     limit_primitive_type,
     list_hook,
+    loads,
 )
 from pycardano.types import typechecked
 from pycardano.witness import TransactionWitnessSet
@@ -154,8 +155,13 @@ class Asset(DictCBORSerializable):
         return res
 
     def to_shallow_primitive(self) -> dict:
-        x = deepcopy(self).normalize()
-        return super(self.__class__, x).to_shallow_primitive()
+        # normalize() only removes zero-valued entries and mutates in place, so the
+        # deepcopy exists solely to avoid mutating self. Skip it when there is nothing
+        # to strip (the common case) — output is identical.
+        if any(v == 0 for v in self.data.values()):
+            x = deepcopy(self).normalize()
+            return super(self.__class__, x).to_shallow_primitive()
+        return super(self.__class__, self).to_shallow_primitive()
 
 
 @typechecked
@@ -277,8 +283,16 @@ class MultiAsset(DictCBORSerializable):
         return res
 
     def to_shallow_primitive(self) -> dict:
-        x = deepcopy(self).normalize()
-        return super(self.__class__, x).to_shallow_primitive()
+        # As with Asset: normalize() only strips empty sub-assets / zero values and
+        # mutates in place, so skip the deepcopy unless something would actually be
+        # removed. Output is identical.
+        if any(
+            (not v.data) or any(av == 0 for av in v.data.values())
+            for v in self.data.values()
+        ):
+            x = deepcopy(self).normalize()
+            return super(self.__class__, x).to_shallow_primitive()
+        return super(self.__class__, self).to_shallow_primitive()
 
 
 @typechecked
@@ -378,7 +392,7 @@ class _DatumOption(ArrayCBORSerializable):
     def to_shallow_primitive(self) -> Primitive:
         data: Union[CBORTag, DatumHash]
         if self._TYPE == 1:
-            data = CBORTag(24, cbor2.dumps(self.datum, default=default_encoder))
+            data = CBORTag(24, dumps(self.datum, default=default_encoder))
         else:
             data = self.datum
         return [self._TYPE, data]
@@ -394,7 +408,7 @@ class _DatumOption(ArrayCBORSerializable):
             return _DatumOption(DatumHash(values[1]))
         else:
             assert isinstance(values[1], CBORTag)
-            v = cbor2.loads(values[1].value)
+            v = loads(values[1].value)
             if isinstance(v, CBORTag):
                 return _DatumOption(RawPlutusData.from_primitive(v))
             else:
@@ -406,14 +420,14 @@ class _ScriptRef(CBORSerializable):
     script: _Script
 
     def to_primitive(self) -> Primitive:
-        return CBORTag(24, cbor2.dumps(self.script, default=default_encoder))
+        return CBORTag(24, dumps(self.script, default=default_encoder))
 
     @classmethod
     def from_primitive(
         cls: Type[_ScriptRef], value: List[Primitive], type_args: Optional[tuple] = None
     ) -> _ScriptRef:
         assert isinstance(value, CBORTag)
-        return cls(_Script.from_primitive(cbor2.loads(value.value)))
+        return cls(_Script.from_primitive(loads(value.value)))
 
 
 @dataclass(repr=False)

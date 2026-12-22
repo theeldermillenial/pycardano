@@ -7,6 +7,11 @@ on:
     branches: ["main", "chang"]
     types: [opened, reopened, edited, synchronize]
 
+env:
+  # Keep in sync with the generator recorded in the first line of poetry.lock.
+  # An older Poetry rejects the lock file's content hash; a newer one may rewrite it.
+  POETRY_VERSION: "2.4.2"
+
 jobs:
   build:
 
@@ -14,12 +19,12 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
-        python-version: ['3.9', '3.10', '3.11', '3.12', '3.13']
+        python-version: ['3.10', '3.11', '3.12', '3.13']
 
     steps:
       - uses: actions/checkout@v4
       - name: Install poetry
-        run: pipx install poetry
+        run: pipx install poetry==${{ env.POETRY_VERSION }}
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
@@ -42,6 +47,38 @@ jobs:
         run: |
           make qa
 
+  build-cbor2-decode-hooks:
+    # The unit tests again on the cbor2 build that reports indefinite-length framing
+    # through decode hooks, so the hooked decode is exercised as well as the byte
+    # scan the job above runs on stock cbor2.
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install poetry
+        run: pipx install poetry==${{ env.POETRY_VERSION }}
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: 'poetry'
+      - name: Install dependencies
+        run: |
+          poetry install
+          # The cbor2 fork (theeldermillenial/cbor2) from the prebuilt wheels of its
+          # 6.1.5.post5 release, so no Rust toolchain is needed. --no-index keeps pip
+          # off PyPI, where upstream cbor2 releases of the same name live.
+          poetry run pip install --no-deps --only-binary :all: --no-index \
+            --find-links https://github.com/theeldermillenial/cbor2/releases/expanded_assets/6.1.5.post5 \
+            cbor2==6.1.5.post5
+      - name: Check the hooked decode is active
+        run: |
+          poetry run python -c "import importlib.metadata as m; assert m.version('cbor2') == '6.1.5.post5'"
+          poetry run python -c "import pycardano.serialization as s; assert s._HAS_DECODE_HOOKS"
+      - name: Run unit tests
+        run: |
+          poetry run pytest --doctest-modules --ignore=examples
+
   continuous-integration:
     runs-on: ${{ matrix.os }}
     strategy:
@@ -52,7 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install poetry
-        run: pipx install poetry
+        run: pipx install poetry==${{ env.POETRY_VERSION }}
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:

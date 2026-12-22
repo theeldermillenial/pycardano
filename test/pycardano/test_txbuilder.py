@@ -1,14 +1,17 @@
 import copy
 import logging
+import random
+from contextlib import nullcontext
 from dataclasses import replace
 from fractions import Fraction
 from test.pycardano.test_key import SK
-from test.pycardano.util import check_two_way_cbor
+from test.pycardano.util import FixedChainContext, check_two_way_cbor
 from unittest.mock import patch
 
 import pytest
 from cbor2 import CBORTag
 from frozenlist import FrozenList
+from typeguard import TypeCheckError
 
 from pycardano import (
     AssetName,
@@ -17,18 +20,21 @@ from pycardano import (
     RedeemerValue,
     min_lovelace_post_alonzo,
 )
-from pycardano.address import Address
+from pycardano.address import Address, PointerAddress
 from pycardano.certificate import (
     PoolRegistration,
     StakeCredential,
     StakeDelegation,
     StakeRegistration,
 )
-from pycardano.coinselection import RandomImproveMultiAsset
+from pycardano.change import ChangeStrategy, SplitByPolicyChange
+from pycardano.coinselection import LargestFirstSelector, RandomImproveMultiAsset
 from pycardano.exception import (
     InsufficientUTxOBalanceException,
     InvalidArgumentException,
+    InvalidDataException,
     InvalidTransactionException,
+    TransactionBuilderException,
     UTxOSelectionException,
 )
 from pycardano.hash import (
@@ -60,14 +66,16 @@ from pycardano.plutus import (
     script_hash,
 )
 from pycardano.transaction import (
+    Asset,
     MultiAsset,
+    Transaction,
     TransactionInput,
     TransactionOutput,
     UTxO,
     Value,
     Withdrawals,
 )
-from pycardano.txbuilder import TransactionBuilder
+from pycardano.txbuilder import FAKE_VKEY, TransactionBuilder
 from pycardano.utils import fee
 from pycardano.witness import TransactionWitnessSet, VerificationKeyWitness
 
@@ -2892,6 +2900,50 @@ def test_add_withdrawal_script(chain_context):
     assert len(tx_builder._withdrawal_script_to_redeemers) == 1
 
 
+def test_withdrawal_redeemer_index_puts_script_credentials_first(chain_context):
+    """A script withdrawal sorts before a key withdrawal, as in the ledger."""
+    sender = "addr_test1vrm9x2zsux7va6w892g38tvchnzahvcd9tykqf3ygnmwtaqyfg52x"
+    sender_address = Address.from_primitive(sender)
+
+    tx_builder = TransactionBuilder(chain_context, [RandomImproveMultiAsset([0, 0])])
+    tx_builder.add_input_address(sender)
+    tx_builder.add_output(TransactionOutput(sender_address, Value(500000)))
+
+    plutus_script = PlutusV2Script(b"dummy withdrawal script")
+    script_address = Address(
+        staking_part=plutus_script_hash(plutus_script), network=chain_context.network
+    )
+    key_address = Address(
+        staking_part=VerificationKeyHash(b"\xff" * 28), network=chain_context.network
+    )
+    # By bytes the key reward address (0xe0 header) sorts before the script one
+    # (0xf0 header); the ledger puts script credentials first.
+    assert bytes(key_address) < bytes(script_address)
+    tx_builder.withdrawals = Withdrawals(
+        {bytes(key_address): 0, bytes(script_address): 0}
+    )
+    redeemer = Redeemer(PlutusData(), ExecutionUnits(1000000, 1000000))
+    tx_builder.add_withdrawal_script(plutus_script, redeemer)
+
+    tx_builder.build(change_address=sender_address)
+
+    assert redeemer.index == 0
+
+
+def test_ledger_reward_account_order():
+    from pycardano.txbuilder import _ledger_reward_account_order
+
+    key_low = bytes([0xE1]) + b"\x00" * 28
+    key_high = bytes([0xE1]) + b"\xff" * 28
+    script_low = bytes([0xF1]) + b"\x00" * 28
+    script_high = bytes([0xF1]) + b"\xff" * 28
+    testnet_key = bytes([0xE0]) + b"\xff" * 28
+    assert sorted(
+        [key_high, script_high, key_low, script_low, testnet_key],
+        key=_ledger_reward_account_order,
+    ) == [testnet_key, script_low, script_high, key_low, key_high]
+
+
 def test_add_withdrawal_script_from_utxo(chain_context):
     """Test adding withdrawal script from reference UTxO."""
     sender = "addr_test1vrm9x2zsux7va6w892g38tvchnzahvcd9tykqf3ygnmwtaqyfg52x"
@@ -2930,6 +2982,80 @@ def test_add_withdrawal_script_from_utxo(chain_context):
     # Verify withdrawal and reference input
     assert tx_body.withdraws is not None
     assert existing_script_utxo.input in tx_body.reference_inputs
+
+
+def test_reference_script_shared_by_spend_and_withdrawal_counted_once(chain_context):
+    """A reference script UTxO used by several redeemers is a single reference input,
+    so the ledger charges its size once toward the reference script fee."""
+    tx_builder = TransactionBuilder(chain_context)
+    plutus_script = PlutusV2Script(b"dummy shared script")
+    script_hash = plutus_script_hash(plutus_script)
+    datum = PlutusData()
+    script_utxo = UTxO(
+        TransactionInput.from_primitive(
+            ["18cbe6cadecd3f89b60e08e68e5e6c7d72d730aaa1ad21431590f7e6643438ef", 0]
+        ),
+        TransactionOutput(Address(script_hash), 10000000, datum_hash=datum.hash()),
+    )
+    reference_utxo = UTxO(
+        TransactionInput.from_primitive(
+            ["41cb004bec7051621b19b46aea28f0657a586a05ce2013152ea9b9f1a5614cc7", 1]
+        ),
+        TransactionOutput(Address(script_hash), 1234567, script=plutus_script),
+    )
+    tx_builder.add_script_input(
+        script_utxo,
+        script=reference_utxo,
+        datum=datum,
+        redeemer=Redeemer(PlutusData(), ExecutionUnits(1000000, 1000000)),
+    )
+    stake_address = Address(
+        payment_part=None, staking_part=script_hash, network=chain_context.network
+    )
+    tx_builder.withdrawals = Withdrawals({bytes(stake_address): 0})
+    tx_builder.add_withdrawal_script(
+        reference_utxo, Redeemer(PlutusData(), ExecutionUnits(1000000, 1000000))
+    )
+
+    assert tx_builder.reference_inputs == {reference_utxo}
+    assert tx_builder._ref_script_size() == len(plutus_script)
+
+
+def test_same_script_in_two_reference_utxos_counted_per_utxo(chain_context):
+    """The ledger charges every reference input, so one script held by two reference
+    UTxOs counts twice."""
+    tx_builder = TransactionBuilder(chain_context)
+    plutus_script = PlutusV2Script(b"dummy shared script")
+    script_hash = plutus_script_hash(plutus_script)
+    datum = PlutusData()
+    for index in (0, 1):
+        tx_builder.add_script_input(
+            UTxO(
+                TransactionInput.from_primitive(
+                    [
+                        "18cbe6cadecd3f89b60e08e68e5e6c7d72d730aaa1ad21431590f7e6643438ef",
+                        index,
+                    ]
+                ),
+                TransactionOutput(
+                    Address(script_hash), 10000000, datum_hash=datum.hash()
+                ),
+            ),
+            script=UTxO(
+                TransactionInput.from_primitive(
+                    [
+                        "41cb004bec7051621b19b46aea28f0657a586a05ce2013152ea9b9f1a5614cc7",
+                        index,
+                    ]
+                ),
+                TransactionOutput(Address(script_hash), 1234567, script=plutus_script),
+            ),
+            datum=datum,
+            redeemer=Redeemer(PlutusData(), ExecutionUnits(1000000, 1000000)),
+        )
+
+    assert len(tx_builder.reference_inputs) == 2
+    assert tx_builder._ref_script_size() == 2 * len(plutus_script)
 
 
 def test_withdrawal_script_wrong_redeemer_tag(chain_context):
@@ -3166,3 +3292,1126 @@ def test_inline_datum_error(chain_context):
         tx_builder.add_script_input(utxo, plutus_script, different_datum, redeemer)
 
     assert "Inline Datum found" in str(exc_info.value)
+
+
+def _random_multi_asset(rng, max_policies, max_assets, allow_zero=False):
+    quantities = [1, 23, 24, 255, 256, 65535, 65536, 2**32 - 1, 2**32, 2**64 - 1]
+    multi_asset = MultiAsset()
+    for _ in range(rng.randint(1, max_policies)):
+        asset = Asset()
+        for _ in range(rng.randint(1, max_assets)):
+            name_size = rng.choice([0, 1, 4, 23, 24, 32])
+            quantity = rng.choice(quantities)
+            if allow_zero and rng.random() < 0.1:
+                quantity = 0
+            elif allow_zero and rng.random() < 0.2:
+                quantity = -quantity
+            asset[AssetName(rng.randbytes(name_size))] = quantity
+        multi_asset[ScriptHash(rng.randbytes(28))] = asset
+    return multi_asset
+
+
+def _ordered(multi_asset):
+    return [
+        (policy_id.payload, [(name.payload, q) for name, q in assets.data.items()])
+        for policy_id, assets in multi_asset.data.items()
+    ]
+
+
+@pytest.mark.parametrize("seed", range(30))
+def test_sum_values_matches_repeated_add(seed):
+    from pycardano.txbuilder import _sum_values
+
+    rng = random.Random(seed)
+    values = [
+        Value(rng.randint(0, 10**9), _random_multi_asset(rng, 5, 5, allow_zero=True))
+        for _ in range(rng.randint(0, 20))
+    ]
+    # Reuse keys across values so that quantities collide, cancel out and come back.
+    keys = [
+        (p, n) for v in values for p, a in v.multi_asset.data.items() for n in a.data
+    ]
+    for value in values:
+        for _ in range(rng.randint(0, 4)):
+            if keys:
+                policy_id, name = rng.choice(keys)
+                value.multi_asset.data.setdefault(policy_id, Asset())[name] = (
+                    rng.choice([-5, -1, 0, 1, 5])
+                )
+    for _ in range(rng.randint(0, 3)):
+        values.insert(rng.randint(0, len(values)), rng.randint(0, 10**6))
+    originals = copy.deepcopy(values)
+
+    expected = Value()
+    for value in values:
+        expected += value
+    result = _sum_values(values)
+
+    assert result == expected
+    assert _ordered(result.multi_asset) == _ordered(expected.multi_asset)
+    assert result.to_cbor() == expected.to_cbor()
+    assert values == originals
+
+    if values:
+        start = Value() + values[0]
+        expected = copy.deepcopy(start)
+        for value in values[1:]:
+            expected += value
+        result = _sum_values(values[1:], start=start)
+        assert result == expected
+        assert _ordered(result.multi_asset) == _ordered(expected.multi_asset)
+        assert start == Value() + values[0]
+
+
+def test_sum_values_unnormalized_start_matches_add():
+    from pycardano.txbuilder import _sum_values
+
+    p1, p2, p3 = (ScriptHash(bytes([i]) * 28) for i in range(3))
+    a, b, c, d = (AssetName(n) for n in (b"a", b"b", b"c", b"d"))
+    start = Value(
+        5,
+        MultiAsset(
+            {
+                p1: Asset({a: 0, b: 3}),
+                p2: Asset(),
+                p3: Asset({c: 0}),
+            }
+        ),
+    )
+    original = _ordered(start.multi_asset)
+    touch_a = Value(0, MultiAsset({p1: Asset({a: 1})}))
+    touch_p2 = Value(0, MultiAsset({p2: Asset({d: 1})}))
+    other = Value(1, MultiAsset({p3: Asset({c: 1})}))
+
+    for values in ([], [touch_a], [other, touch_a], [touch_p2, other]):
+        expected = start + (values[0] if values else 0)
+        for value in values[1:]:
+            expected += value
+        result = _sum_values(values, start=start)
+
+        assert result == expected
+        assert _ordered(result.multi_asset) == _ordered(expected.multi_asset)
+        assert result.to_cbor() == expected.to_cbor()
+        assert _ordered(start.multi_asset) == original
+
+
+@pytest.mark.parametrize("seed", range(5))
+@pytest.mark.parametrize("max_val_size", [40, 60, 120, 300, 1000, 5000])
+@pytest.mark.parametrize("coins_per_utxo_byte", [1, 7, 4310, 1_000_000])
+def test_pack_tokens_for_change_by_size_matches_serialization(
+    chain_context, seed, max_val_size, coins_per_utxo_byte
+):
+    chain_context.protocol_param = replace(
+        chain_context.protocol_param, coins_per_utxo_byte=coins_per_utxo_byte
+    )
+    rng = random.Random(f"{seed}/{max_val_size}/{coins_per_utxo_byte}")
+    tx_builder = TransactionBuilder(chain_context)
+    byron = "DdzFFzCqrhsxrgB6w6VhgfAqUZ69Va583murc21S4QFTJ6WUHAh4Gk8t1QHofpza5MZxG4dNVQWe8q78h4Utp9MGBQHBLD54rz6CTLsm"
+    address = rng.choice(
+        [
+            None,
+            Address.from_primitive(
+                "addr_test1vrm9x2zsux7va6w892g38tvchnzahvcd9tykqf3ygnmwtaqyfg52x"
+            ),
+            Address(
+                VerificationKeyHash(rng.randbytes(28)),
+                VerificationKeyHash(rng.randbytes(28)),
+            ),
+            Address(ScriptHash(rng.randbytes(28))),
+            Address(
+                VerificationKeyHash(rng.randbytes(28)),
+                PointerAddress(
+                    rng.randint(0, 2**40), rng.randint(0, 2**16), rng.randint(0, 9)
+                ),
+            ),
+            Address.from_primitive(
+                "Ae2tdPwUPEZFRbyhz3cpfC2CumGzNkFBN2L42rcUc2yjQpEkxDbkPodpMAi"
+            ),
+            Address.from_primitive(byron),
+        ]
+    )
+    change = Value(
+        rng.choice(
+            [0, 1, 23, 24, 65535, 65536, 1_000_000, 2**32, 45 * 10**15, 2**64 - 1]
+        ),
+        _random_multi_asset(rng, rng.choice([1, 3, 10, 40]), rng.choice([1, 5, 30])),
+    )
+
+    expected = tx_builder._pack_tokens_for_change_by_serialization(
+        address, copy.deepcopy(change), max_val_size
+    )
+    result = tx_builder._pack_tokens_for_change_by_size(
+        address, copy.deepcopy(change), max_val_size
+    )
+
+    assert result is not None
+    assert [_ordered(m) for m in result] == [_ordered(m) for m in expected]
+
+
+@pytest.mark.parametrize(
+    "coin, shape",
+    [
+        (0, [1]),
+        (0, [2]),
+        (1, [1, 1]),
+        (1, [2, 1]),
+        (2**64 - 1, [1, 2]),
+        (1, [1] * 24),
+        (1, [24]),
+        (1, [23, 2]),
+    ],
+)
+def test_pack_tokens_for_change_by_size_matches_serialization_at_width_boundaries(
+    chain_context, coin, shape
+):
+    # Only the width of an output's required lovelace enters its value size, so the
+    # size model is exercised byte for byte where that lovelace sits next to a CBOR
+    # integer width boundary: coins_per_utxo_byte is chosen to put the required
+    # lovelace of each output the change can be split into just below and just at
+    # 2**16, and that of the whole change also at 2**32. ``shape`` holds the number
+    # of assets of each policy; 24 policies or assets take a two-byte count head.
+    rng = random.Random(f"{coin}/{shape}")
+    multi_asset = MultiAsset()
+    for num_assets in shape:
+        assets = Asset()
+        while len(assets) < num_assets:
+            name = AssetName(rng.randbytes(rng.choice([0, 1, 4])))
+            assets[name] = rng.choice([1, 24, 256, 2**32])
+        multi_asset[ScriptHash(rng.randbytes(28))] = assets
+    change = Value(coin, multi_asset)
+    entries = [
+        (policy_id, name, quantity)
+        for policy_id, assets in multi_asset.data.items()
+        for name, quantity in assets.data.items()
+    ]
+
+    # Each output holds a contiguous run of the assets; only the first one holds the
+    # change's coin, and an output holding 0 lovelace is priced as holding 1 ADA.
+    if len(entries) <= 4:
+        runs = [
+            (start, end)
+            for start in range(len(entries))
+            for end in range(start + 1, len(entries) + 1)
+        ]
+    else:
+        runs = [(0, len(entries))]
+    coins_per_utxo_bytes = set()
+    for start, end in runs:
+        run = MultiAsset()
+        for policy_id, name, quantity in entries[start:end]:
+            run.data.setdefault(policy_id, Asset())[name] = quantity
+        priced_coin = coin if start == 0 and coin != 0 else 1_000_000
+        charged_size = 160 + len(
+            TransactionOutput(
+                Address(FAKE_VKEY.hash()), Value(priced_coin, run), post_alonzo=True
+            ).to_cbor()
+        )
+        for width_boundary in (
+            [2**16, 2**32] if end - start == len(entries) else [2**16]
+        ):
+            coins_per_utxo_bytes.add((width_boundary - 1) // charged_size)
+            coins_per_utxo_bytes.add(-(-width_boundary // charged_size))
+
+    full_size = len(Value(2**64 - 1, multi_asset).to_cbor())
+    if len(entries) <= 4:
+        max_val_sizes = range(1, full_size + 1)
+    else:
+        max_val_sizes = range(full_size - 8, full_size + 1)
+    tx_builder = TransactionBuilder(chain_context)
+    for coins_per_utxo_byte in sorted(coins_per_utxo_bytes):
+        chain_context.protocol_param = replace(
+            chain_context.protocol_param, coins_per_utxo_byte=coins_per_utxo_byte
+        )
+        for max_val_size in max_val_sizes:
+            expected = tx_builder._pack_tokens_for_change_by_serialization(
+                None, copy.deepcopy(change), max_val_size
+            )
+            result = tx_builder._pack_tokens_for_change_by_size(
+                None, copy.deepcopy(change), max_val_size
+            )
+
+            assert result is not None
+            assert [_ordered(m) for m in result] == [_ordered(m) for m in expected]
+
+
+def test_pack_tokens_for_change_by_size_prices_zero_coin_as_one_ada(chain_context):
+    chain_context.protocol_param = replace(
+        chain_context.protocol_param, coins_per_utxo_byte=280
+    )
+    tx_builder = TransactionBuilder(chain_context)
+    multi_asset = MultiAsset({ScriptHash(b"1" * 28): Asset({AssetName(b"a"): 1})})
+    address = Address(FAKE_VKEY.hash())
+    # Priced at 1 ADA, the output's required lovelace takes a 5-byte head and its
+    # value no longer fits in 40 bytes; priced at its 0 lovelace, it would.
+    for priced_coin, charged_size, value_size in [(1_000_000, 235, 41), (0, 231, 39)]:
+        output = TransactionOutput(
+            address, Value(priced_coin, multi_asset), post_alonzo=True
+        )
+        assert 160 + len(output.to_cbor()) == charged_size
+        required_lovelace = charged_size * 280
+        assert len(Value(required_lovelace, multi_asset).to_cbor()) == value_size
+
+    change = Value(0, multi_asset)
+    expected = tx_builder._pack_tokens_for_change_by_serialization(
+        None, copy.deepcopy(change), 40
+    )
+    result = tx_builder._pack_tokens_for_change_by_size(None, copy.deepcopy(change), 40)
+
+    assert expected != [multi_asset]
+    assert result == expected
+
+
+def test_pack_tokens_for_change_by_size_declines_unmodelled_change(chain_context):
+    class PaddedAssetName(AssetName):
+        def to_primitive(self):
+            return self.payload + b"pad"
+
+    class PaddedScriptHash(ScriptHash):
+        def to_primitive(self):
+            return self.payload + b"pad"
+
+    tx_builder = TransactionBuilder(chain_context)
+    policy_id = ScriptHash(b"1" * 28)
+    for change in [
+        Value(1, MultiAsset({policy_id: Asset({AssetName(b"a"): 2**64})})),
+        Value(2**64, MultiAsset({policy_id: Asset({AssetName(b"a"): 1})})),
+        Value(1, MultiAsset({policy_id: Asset()})),
+        Value(
+            1, MultiAsset({policy_id: Asset({AssetName(b"a"): 0, AssetName(b"b"): 1})})
+        ),
+        Value(
+            1,
+            MultiAsset(
+                {policy_id: Asset({PaddedAssetName(b"a"): 1, AssetName(b"b"): 1})}
+            ),
+        ),
+        Value(
+            1, MultiAsset({PaddedScriptHash(b"2" * 28): Asset({AssetName(b"a"): 1})})
+        ),
+    ]:
+        assert tx_builder._pack_tokens_for_change_by_size(None, change, 5000) is None
+        # The public entry point still packs it, through the serializing path.
+        assert tx_builder._pack_tokens_for_change(
+            None, change, 5000
+        ) == tx_builder._pack_tokens_for_change_by_serialization(None, change, 5000)
+    for change in [
+        Value(1, MultiAsset({policy_id: Asset({AssetName(b"a"): -1})})),
+        Value(-1, MultiAsset({policy_id: Asset({AssetName(b"a"): 1})})),
+    ]:
+        assert tx_builder._pack_tokens_for_change_by_size(None, change, 5000) is None
+        # The serializing path rejects a negative amount when it validates the output.
+        with pytest.raises(InvalidDataException):
+            tx_builder._pack_tokens_for_change(None, change, 5000)
+    for change, error in [
+        (Value(1.5, MultiAsset({policy_id: Asset({AssetName(b"a"): 1})})), TypeError),
+        (
+            Value(1, MultiAsset({policy_id: Asset({AssetName(b"a"): 1.5})})),
+            TypeCheckError,
+        ),
+    ]:
+        assert tx_builder._pack_tokens_for_change_by_size(None, change, 5000) is None
+        with pytest.raises(error):
+            tx_builder._pack_tokens_for_change(None, change, 5000)
+
+    # A required lovelace beyond 64 bits encodes as a bignum.
+    change = Value(0, MultiAsset({policy_id: Asset({AssetName(b"a"): 1})}))
+    # Bytes the required lovelace of ``change`` is charged for; an output holding 0
+    # lovelace is priced as holding 1 ADA.
+    priced = Value(1_000_000, change.multi_asset)
+    charged_size = 160 + len(
+        TransactionOutput(Address(FAKE_VKEY.hash()), priced, post_alonzo=True).to_cbor()
+    )
+    for coins_per_utxo_byte, declined in [
+        (2**60, True),
+        (-(-(2**64) // charged_size), True),
+        ((2**64 - 1) // charged_size, False),
+    ]:
+        chain_context.protocol_param = replace(
+            chain_context.protocol_param, coins_per_utxo_byte=coins_per_utxo_byte
+        )
+        packed = tx_builder._pack_tokens_for_change_by_size(None, change, 5000)
+        expected = tx_builder._pack_tokens_for_change_by_serialization(
+            None, change, 5000
+        )
+        assert (packed is None) == declined
+        assert tx_builder._pack_tokens_for_change(None, change, 5000) == expected
+        if not declined:
+            assert packed == expected
+
+
+def test_build_sets_spend_redeemer_indexes_in_input_order(chain_context):
+    tx_builder = TransactionBuilder(chain_context)
+    plutus_script = PlutusV1Script(b"dummy test script")
+    script_address = Address(plutus_script_hash(plutus_script))
+    datum = PlutusData()
+    redeemers = {}
+    # Added in the reverse of their order in the transaction, which sorts its inputs.
+    for tx_id in ["ff" * 32, "11" * 32]:
+        utxo = UTxO(
+            TransactionInput.from_primitive([tx_id, 0]),
+            TransactionOutput(script_address, 10000000, datum_hash=datum.hash()),
+        )
+        redeemers[tx_id] = Redeemer(PlutusData(), ExecutionUnits(1000000, 1000000))
+        tx_builder.add_script_input(utxo, plutus_script, datum, redeemers[tx_id])
+    receiver = Address.from_primitive(
+        "addr_test1vrm9x2zsux7va6w892g38tvchnzahvcd9tykqf3ygnmwtaqyfg52x"
+    )
+    tx_builder.add_output(TransactionOutput(receiver, 5000000))
+    tx_body = tx_builder.build(change_address=receiver)
+
+    assert [i.transaction_id.payload.hex() for i in tx_body.inputs] == [
+        "11" * 32,
+        "ff" * 32,
+    ]
+    assert redeemers["11" * 32].index == 0
+    assert redeemers["ff" * 32].index == 1
+
+
+def test_build_rejects_input_also_excluded(chain_context):
+    sender = "addr_test1vrm9x2zsux7va6w892g38tvchnzahvcd9tykqf3ygnmwtaqyfg52x"
+    utxo = chain_context.utxos(sender)[0]
+    tx_builder = TransactionBuilder(chain_context)
+    tx_builder.add_input(utxo).add_output(
+        TransactionOutput.from_primitive([sender, 500000])
+    )
+    tx_builder.excluded_inputs.append(utxo)
+
+    with pytest.raises(TransactionBuilderException, match="Found common UTxOs"):
+        tx_builder.build(change_address=Address.from_primitive(sender))
+
+
+@pytest.mark.parametrize("override", ["subclass", "class", "instance"])
+def test_estimate_fee_uses_overridden_build_full_fake_tx(chain_context, override):
+    original = TransactionBuilder._build_full_fake_tx
+    built = []
+
+    def recording(builder):
+        tx = original(builder)
+        built.append(tx)
+        return tx
+
+    class RecordingBuilder(TransactionBuilder):
+        def _build_full_fake_tx(self):
+            return recording(self)
+
+    sender = "addr_test1vrm9x2zsux7va6w892g38tvchnzahvcd9tykqf3ygnmwtaqyfg52x"
+    if override == "subclass":
+        tx_builder = RecordingBuilder(chain_context)
+        overridden = nullcontext()
+    elif override == "class":
+        tx_builder = TransactionBuilder(chain_context)
+        overridden = patch.object(TransactionBuilder, "_build_full_fake_tx", recording)
+    else:
+        tx_builder = TransactionBuilder(chain_context)
+        overridden = patch.object(
+            tx_builder, "_build_full_fake_tx", lambda: recording(tx_builder)
+        )
+    tx_builder.add_input_address(sender).add_output(
+        TransactionOutput.from_primitive([sender, 500000])
+    )
+    with overridden:
+        tx_body = tx_builder.build(change_address=Address.from_primitive(sender))
+
+    assert built
+    assert tx_body.fee == fee(chain_context, len(built[-1].to_cbor()))
+
+
+@pytest.mark.parametrize("override", ["subclass", "class", "instance"])
+def test_pack_tokens_for_change_uses_overridden_overflow_check(chain_context, override):
+    original = TransactionBuilder._adding_asset_make_output_overflow
+    calls = []
+
+    def recording(builder, *args):
+        calls.append(args)
+        return original(builder, *args)
+
+    class RecordingBuilder(TransactionBuilder):
+        def _adding_asset_make_output_overflow(self, *args):
+            return recording(self, *args)
+
+    if override == "subclass":
+        tx_builder = RecordingBuilder(chain_context)
+        overridden = nullcontext()
+    elif override == "class":
+        tx_builder = TransactionBuilder(chain_context)
+        overridden = patch.object(
+            TransactionBuilder, "_adding_asset_make_output_overflow", recording
+        )
+    else:
+        tx_builder = TransactionBuilder(chain_context)
+        overridden = patch.object(
+            tx_builder,
+            "_adding_asset_make_output_overflow",
+            lambda *args: recording(tx_builder, *args),
+        )
+    policy_id = ScriptHash(b"1" * 28)
+    change = Value(
+        5_000_000,
+        MultiAsset({policy_id: Asset({AssetName(b"a"): 1, AssetName(b"b"): 2})}),
+    )
+    expected = TransactionBuilder(
+        chain_context
+    )._pack_tokens_for_change_by_serialization(None, copy.deepcopy(change), 41)
+    with overridden:
+        packed = tx_builder._pack_tokens_for_change(None, change, 41)
+
+    assert len(calls) == 2
+    assert packed == expected
+
+
+def test_pack_tokens_for_change_packs_by_size(chain_context):
+    tx_builder = TransactionBuilder(chain_context)
+    policy_id = ScriptHash(b"1" * 28)
+    change = Value(
+        5_000_000,
+        MultiAsset({policy_id: Asset({AssetName(b"a"): 1, AssetName(b"b"): 2})}),
+    )
+    expected = tx_builder._pack_tokens_for_change_by_serialization(
+        None, copy.deepcopy(change), 41
+    )
+    with patch.object(
+        TransactionBuilder,
+        "_pack_tokens_for_change_by_serialization",
+        side_effect=AssertionError("change packed by serialization"),
+    ):
+        assert tx_builder._pack_tokens_for_change(None, change, 41) == expected
+    assert len(expected) == 2
+
+
+def test_tx_builder_state_not_formatted_when_not_logged(chain_context, caplog):
+    tx_builder = TransactionBuilder(chain_context)
+    sender = "addr_test1vrm9x2zsux7va6w892g38tvchnzahvcd9tykqf3ygnmwtaqyfg52x"
+    tx_builder.add_input_address(sender).add_output(
+        TransactionOutput.from_primitive([sender, 500000])
+    )
+    pformat_patch = patch(
+        "pycardano.logging.pformat", side_effect=AssertionError("state formatted")
+    )
+    with caplog.at_level(logging.INFO), pformat_patch:
+        tx_builder.build(change_address=Address.from_primitive(sender))
+    with caplog.at_level(logging.ERROR), pformat_patch:
+        with pytest.raises(UTxOSelectionException):
+            TransactionBuilder(chain_context).add_input_address(sender).add_output(
+                TransactionOutput.from_primitive([sender, 10**15])
+            ).build(change_address=Address.from_primitive(sender))
+
+
+_CHANGE_SENDER = "addr_test1vrm9x2zsux7va6w892g38tvchnzahvcd9tykqf3ygnmwtaqyfg52x"
+_CHANGE_ADDRESS = Address.from_primitive(_CHANGE_SENDER)
+_OTHER_ADDRESS = Address.from_primitive(
+    "addr_test1vr2p8st5t5cxqglyjky7vk98k7jtfhdpvhl4e97cezuhn0cqcexl7"
+)
+
+
+def _multi_asset_builder(context, change_strategy=None):
+    """The build of test_tx_builder_multi_asset: change holds Token2 and ~5.8 ADA."""
+    builder = TransactionBuilder(context, change_strategy=change_strategy)
+    builder.add_input_address(_CHANGE_SENDER).add_output(
+        TransactionOutput.from_primitive([_CHANGE_SENDER, 3000000])
+    ).add_output(
+        TransactionOutput.from_primitive(
+            [_CHANGE_SENDER, [2000000, {b"1" * 28: {b"Token1": 1}}]]
+        )
+    )
+    return builder
+
+
+def _ada_only_builder(context, change_strategy=None):
+    """The build of test_tx_builder: ADA-only change."""
+    builder = TransactionBuilder(
+        context, [RandomImproveMultiAsset([0, 0])], change_strategy=change_strategy
+    )
+    builder.add_input_address(_CHANGE_SENDER).add_output(
+        TransactionOutput.from_primitive([_CHANGE_SENDER, 500000])
+    )
+    return builder
+
+
+def _split_nfts_builder(context, change_strategy=None):
+    """The build of test_tx_add_change_split_nfts (needs ``_small_val_context``)."""
+    builder = TransactionBuilder(
+        context, [RandomImproveMultiAsset([0, 0])], change_strategy=change_strategy
+    )
+    builder.add_input_address(_CHANGE_SENDER).add_output(
+        TransactionOutput.from_primitive([_CHANGE_SENDER, 7000000])
+    )
+    return builder
+
+
+def _small_val_context():
+    context = FixedChainContext()
+    context.protocol_param = replace(context.protocol_param, max_val_size=50)
+    return context
+
+
+def _min_ada(address, value, context):
+    return min_lovelace_post_alonzo(
+        TransactionOutput(address, copy.deepcopy(value)), context
+    )
+
+
+def _one_per_policy(change, address, context):
+    """One output per policy at its min-ADA, then one output with the remaining ADA."""
+    if not change.multi_asset:
+        return None
+    outputs = []
+    coin = change.coin
+    for policy, assets in change.multi_asset.items():
+        value = Value(0, MultiAsset({policy: copy.deepcopy(assets)}))
+        value.coin = _min_ada(address, value, context)
+        coin -= value.coin
+        outputs.append(TransactionOutput(address, value))
+    if coin <= 0 or coin < _min_ada(address, Value(coin), context):
+        return None
+    outputs.append(TransactionOutput(address, Value(coin)))
+    return outputs
+
+
+class _OnePerPolicy(ChangeStrategy):
+    def change_outputs(self, change, address, context):
+        return _one_per_policy(change, address, context)
+
+
+class _CoinRecorder(ChangeStrategy):
+    """Records every coin it is offered; splits like _OnePerPolicy."""
+
+    def __init__(self):
+        self.coins = []
+
+    def change_outputs(self, change, address, context):
+        self.coins.append(change.coin)
+        return _one_per_policy(change, address, context)
+
+
+class _SplitAboveCoin(_CoinRecorder):
+    def __init__(self, threshold):
+        super().__init__()
+        self.threshold = threshold
+
+    def change_outputs(self, change, address, context):
+        self.coins.append(change.coin)
+        if change.coin >= self.threshold:
+            return _one_per_policy(change, address, context)
+        return None
+
+
+class _SplitBelowCoin(_SplitAboveCoin):
+    def change_outputs(self, change, address, context):
+        self.coins.append(change.coin)
+        if change.coin <= self.threshold:
+            return _one_per_policy(change, address, context)
+        return None
+
+
+class _GrowsAsCoinFalls(_SplitAboveCoin):
+    """One output at or above the threshold, more outputs below it."""
+
+    def change_outputs(self, change, address, context):
+        self.coins.append(change.coin)
+        if change.coin >= self.threshold:
+            return [TransactionOutput(address, change)]
+        return _one_per_policy(change, address, context)
+
+
+class _DropsOneLovelace(ChangeStrategy):
+    def change_outputs(self, change, address, context):
+        return [TransactionOutput(address, change - 1)]
+
+
+class _PaysOtherAddress(ChangeStrategy):
+    def change_outputs(self, change, address, context):
+        return [TransactionOutput(_OTHER_ADDRESS, change)]
+
+
+class _AddsZeroAsset(ChangeStrategy):
+    def change_outputs(self, change, address, context):
+        value = copy.deepcopy(change)
+        value.multi_asset[ScriptHash(b"9" * 28)] = Asset({AssetName(b"Zero"): 0})
+        return [TransactionOutput(address, value)]
+
+
+class _DatumOnOutput(ChangeStrategy):
+    def change_outputs(self, change, address, context):
+        return [TransactionOutput(address, change, datum=42)]
+
+
+class _ScriptOnOutput(ChangeStrategy):
+    def change_outputs(self, change, address, context):
+        script = ScriptPubkey(VerificationKeyHash(b"1" * VERIFICATION_KEY_HASH_SIZE))
+        return [TransactionOutput(address, change, script=script)]
+
+
+class _OversizeValue(ChangeStrategy):
+    def change_outputs(self, change, address, context):
+        return [TransactionOutput(address, change)]
+
+
+class _SubMinimum(ChangeStrategy):
+    def change_outputs(self, change, address, context):
+        return [
+            TransactionOutput(address, change - 500000),
+            TransactionOutput(address, Value(500000)),
+        ]
+
+
+class _MutatesThenNone(ChangeStrategy):
+    def change_outputs(self, change, address, context):
+        change.coin = 0
+        change.multi_asset = MultiAsset()
+        return None
+
+
+def _fake_tx_size(builder):
+    """The size of the fake tx priced at the builder's final state."""
+    return len(builder._build_full_fake_tx().to_cbor())
+
+
+def _pass_coins(chain_context):
+    """The coins of pass 1 and pass 2 when both passes split."""
+    recorder = _CoinRecorder()
+    _multi_asset_builder(chain_context, recorder).build(change_address=_CHANGE_ADDRESS)
+    assert len(recorder.coins) == 2
+    return recorder.coins
+
+
+def test_change_strategy_base_is_byte_identical(chain_context):
+    cases = (
+        (_multi_asset_builder, chain_context),
+        (_ada_only_builder, chain_context),
+        (_split_nfts_builder, _small_val_context()),
+    )
+    for make, context in cases:
+        plain = make(context).build(change_address=_CHANGE_ADDRESS)
+        with_base = make(context, ChangeStrategy()).build(
+            change_address=_CHANGE_ADDRESS
+        )
+        assert with_base.to_cbor() == plain.to_cbor()
+
+
+def test_change_strategy_splits_change(chain_context):
+    plain = _multi_asset_builder(chain_context).build(change_address=_CHANGE_ADDRESS)
+    opted = _multi_asset_builder(chain_context, _OnePerPolicy()).build(
+        change_address=_CHANGE_ADDRESS
+    )
+    assert len(opted.outputs) == len(plain.outputs) + 1
+    assert opted.outputs[2].amount.multi_asset == plain.outputs[2].amount.multi_asset
+    assert not opted.outputs[3].amount.multi_asset
+    assert opted.outputs[2].amount.coin + opted.outputs[3].amount.coin + opted.fee == (
+        plain.outputs[2].amount.coin + plain.fee
+    )
+
+
+def test_change_strategy_merge_change_bypasses_strategy(chain_context):
+    plain = _multi_asset_builder(chain_context).build(
+        change_address=_CHANGE_ADDRESS, merge_change=True
+    )
+    opted = _multi_asset_builder(chain_context, _OnePerPolicy()).build(
+        change_address=_CHANGE_ADDRESS, merge_change=True
+    )
+    assert opted.to_cbor() == plain.to_cbor()
+
+
+def test_change_strategy_size_fallback_reruns_default(chain_context, caplog):
+    caplog.set_level(logging.INFO, logger="PyCardano")
+    plain_builder = _multi_asset_builder(chain_context)
+    plain_builder.build(change_address=_CHANGE_ADDRESS)
+    split_builder = _multi_asset_builder(chain_context, _OnePerPolicy())
+    split_builder.build(change_address=_CHANGE_ADDRESS)
+    plain_size = _fake_tx_size(plain_builder)
+    split_size = _fake_tx_size(split_builder)
+    assert split_size - plain_size > 20
+
+    chain_context.protocol_param = replace(
+        chain_context.protocol_param, max_tx_size=(plain_size + split_size) // 2
+    )
+    plain = _multi_asset_builder(chain_context).build(change_address=_CHANGE_ADDRESS)
+    opted = _multi_asset_builder(chain_context, _OnePerPolicy()).build(
+        change_address=_CHANGE_ADDRESS
+    )
+
+    assert opted.to_cbor() == plain.to_cbor()
+    assert any(
+        r.levelname == "INFO"
+        and "_OnePerPolicy fell back to the default change (size)" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def test_change_strategy_size_fallback_raises_default_exception(chain_context):
+    plain_builder = _multi_asset_builder(chain_context)
+    plain_builder.build(change_address=_CHANGE_ADDRESS)
+    chain_context.protocol_param = replace(
+        chain_context.protocol_param, max_tx_size=_fake_tx_size(plain_builder) - 10
+    )
+
+    with pytest.raises(InvalidTransactionException) as plain_exc:
+        _multi_asset_builder(chain_context).build(change_address=_CHANGE_ADDRESS)
+    with pytest.raises(InvalidTransactionException) as opted_exc:
+        _multi_asset_builder(chain_context, _OnePerPolicy()).build(
+            change_address=_CHANGE_ADDRESS
+        )
+
+    assert "exceeds the max limit" in str(plain_exc.value)
+    assert str(opted_exc.value) == str(plain_exc.value)
+
+
+def test_change_strategy_pass2_fallback_reruns_default(chain_context, caplog):
+    caplog.set_level(logging.INFO, logger="PyCardano")
+    c1, c2 = _pass_coins(chain_context)
+    assert c2 < c1
+    strategy = _SplitAboveCoin(threshold=c1)
+
+    opted = _multi_asset_builder(chain_context, strategy).build(
+        change_address=_CHANGE_ADDRESS
+    )
+    plain = _multi_asset_builder(chain_context).build(change_address=_CHANGE_ADDRESS)
+
+    assert strategy.coins == [c1, c2]
+    assert opted.to_cbor() == plain.to_cbor()
+    assert any(
+        r.levelname == "INFO"
+        and "_SplitAboveCoin fell back to the default change (pass2)" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def test_change_strategy_pass2_used_only_when_pass1(chain_context):
+    plain = _multi_asset_builder(chain_context).build(change_address=_CHANGE_ADDRESS)
+    c1, _ = _pass_coins(chain_context)
+    strategy = _SplitBelowCoin(threshold=c1 - 1)
+    # pass 2's coin is within the threshold, so the strategy would split there
+    assert plain.outputs[2].amount.coin <= strategy.threshold
+
+    opted = _multi_asset_builder(chain_context, strategy).build(
+        change_address=_CHANGE_ADDRESS
+    )
+
+    assert strategy.coins == [c1]
+    assert opted.to_cbor() == plain.to_cbor()
+
+
+def test_change_strategy_monotonicity_falls_back_with_warning(chain_context, caplog):
+    c1, _ = _pass_coins(chain_context)
+    strategy = _GrowsAsCoinFalls(threshold=c1)
+
+    opted = _multi_asset_builder(chain_context, strategy).build(
+        change_address=_CHANGE_ADDRESS
+    )
+    plain = _multi_asset_builder(chain_context).build(change_address=_CHANGE_ADDRESS)
+
+    assert len(strategy.coins) == 2
+    assert opted.to_cbor() == plain.to_cbor()
+    assert any(
+        r.levelname == "WARNING"
+        and "_GrowsAsCoinFalls" in r.getMessage()
+        and "change grew as the coin fell" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def test_change_strategy_rerun_restores_fee_and_outputs(chain_context):
+    original_estimate = TransactionBuilder._estimate_fee
+
+    def _spy(calls):
+        def _estimate_fee(self):
+            calls.append((self.fee, copy.deepcopy(self.outputs)))
+            return original_estimate(self)
+
+        return _estimate_fee
+
+    c1, _ = _pass_coins(chain_context)
+    plain_calls = []
+    with patch.object(TransactionBuilder, "_estimate_fee", _spy(plain_calls)):
+        _multi_asset_builder(chain_context).build(change_address=_CHANGE_ADDRESS)
+    opted_calls = []
+    with patch.object(TransactionBuilder, "_estimate_fee", _spy(opted_calls)):
+        _multi_asset_builder(chain_context, _SplitAboveCoin(threshold=c1)).build(
+            change_address=_CHANGE_ADDRESS
+        )
+
+    # selection, fee1, fee2 (plain); selection, fee1, fee2, rerun fee1, rerun fee2
+    assert len(plain_calls) == 3
+    assert len(opted_calls) == 5
+    entry_fee, entry_outputs = opted_calls[1]
+    assert entry_fee == 0
+    assert len(entry_outputs) == 2
+    assert opted_calls[3] == opted_calls[1] == plain_calls[1]
+    assert opted_calls[4] == plain_calls[2]
+
+
+@pytest.mark.parametrize(
+    "strategy, small_val, phrase",
+    [
+        (_DropsOneLovelace(), False, "sum to"),
+        (_PaysOtherAddress(), False, "not the change address"),
+        (_AddsZeroAsset(), False, "non-positive quantity"),
+        (_DatumOnOutput(), False, "carries a datum"),
+        (_ScriptOnOutput(), False, "carries a script"),
+        (_OversizeValue(), True, "above max_val_size"),
+    ],
+    ids=lambda v: type(v).__name__ if isinstance(v, ChangeStrategy) else None,
+)
+def test_change_strategy_guard_rejects(chain_context, strategy, small_val, phrase):
+    if small_val:
+        builder = _split_nfts_builder(_small_val_context(), strategy)
+    else:
+        builder = _multi_asset_builder(chain_context, strategy)
+    with pytest.raises(
+        InvalidTransactionException, match=f"^{type(strategy).__name__}: .*{phrase}"
+    ):
+        builder.build(change_address=_CHANGE_ADDRESS)
+
+
+def test_change_strategy_guard_rejects_sub_minimum_output(chain_context):
+    builder = _multi_asset_builder(chain_context, _SubMinimum())
+    with pytest.raises(InsufficientUTxOBalanceException, match="^_SubMinimum: "):
+        builder.build(change_address=_CHANGE_ADDRESS)
+
+
+def test_change_strategy_mutating_strategy_sees_a_copy(chain_context):
+    plain = _multi_asset_builder(chain_context).build(change_address=_CHANGE_ADDRESS)
+    opted = _multi_asset_builder(chain_context, _MutatesThenNone()).build(
+        change_address=_CHANGE_ADDRESS
+    )
+    assert opted.to_cbor() == plain.to_cbor()
+
+
+class _PostAlonzoAboveCoin(ChangeStrategy):
+    """One post-Alonzo output (a few bytes longer than the default change) at or above
+    the threshold, None below it."""
+
+    def __init__(self, threshold):
+        self.threshold = threshold
+        self.coins = []
+
+    def change_outputs(self, change, address, context):
+        self.coins.append(change.coin)
+        if change.coin >= self.threshold:
+            return [TransactionOutput(address, change, post_alonzo=True)]
+        return None
+
+
+def _tight_ada_builder(context, change_strategy=None):
+    """One ADA-only input and one 2-ADA output; the change is just above its min-ADA."""
+    builder = TransactionBuilder(context, change_strategy=change_strategy)
+    builder.add_input(
+        UTxO(
+            TransactionInput.from_primitive([b"8" * 32, 0]),
+            TransactionOutput(_CHANGE_ADDRESS, Value(3023368)),
+        )
+    )
+    builder.add_output(TransactionOutput(_CHANGE_ADDRESS, Value(2000000)))
+    return builder
+
+
+def test_change_strategy_pass2_decline_skips_default_at_opted_coin(chain_context):
+    # a strategy that always declines is asked once, at pass 1's coin
+    probe = _PostAlonzoAboveCoin(threshold=10**15)
+    _tight_ada_builder(chain_context, probe).build(change_address=_CHANGE_ADDRESS)
+    (c1,) = probe.coins
+    plain = _tight_ada_builder(chain_context).build(change_address=_CHANGE_ADDRESS)
+    strategy = _PostAlonzoAboveCoin(threshold=c1)
+
+    opted = _tight_ada_builder(chain_context, strategy).build(
+        change_address=_CHANGE_ADDRESS
+    )
+
+    assert len(strategy.coins) == 2
+    first, second = strategy.coins
+    assert first == c1
+    # the default change fits at the plain build's coin, not at the opted pass 2 coin
+    min_ada = _min_ada(_CHANGE_ADDRESS, Value(second), chain_context)
+    assert second < min_ada <= plain.outputs[-1].amount.coin
+    assert opted.to_cbor() == plain.to_cbor()
+
+
+def _split_utxos():
+    """Two key UTxOs at the change address, each holding one policy."""
+    return [
+        UTxO(
+            TransactionInput.from_primitive([b"5" * 32, 0]),
+            TransactionOutput.from_primitive(
+                [_CHANGE_SENDER, [20000000, {b"1" * 28: {b"Token1": 5}}]]
+            ),
+        ),
+        UTxO(
+            TransactionInput.from_primitive([b"6" * 32, 1]),
+            TransactionOutput.from_primitive(
+                [_CHANGE_SENDER, [10000000, {b"2" * 28: {b"Token2": 3}}]]
+            ),
+        ),
+    ]
+
+
+def _split_inputs_total():
+    return sum((utxo.output.amount for utxo in _split_utxos()), Value())
+
+
+def _split_builder(context, change_strategy=None):
+    """Both split UTxOs as inputs and one 3-ADA output to another address."""
+    builder = TransactionBuilder(context, change_strategy=change_strategy)
+    for utxo in _split_utxos():
+        builder.add_input(utxo)
+    builder.add_output(TransactionOutput(_OTHER_ADDRESS, 3000000))
+    return builder
+
+
+class _RecordingSplit(SplitByPolicyChange):
+    """A SplitByPolicyChange that records every coin it is offered."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.coins = []
+
+    def change_outputs(self, change, address, context):
+        self.coins.append(change.coin)
+        return super().change_outputs(change, address, context)
+
+
+def test_split_change_build_shape_fee_and_balance(chain_context):
+    tx = _split_builder(chain_context, SplitByPolicyChange()).build_and_sign(
+        [SK], change_address=_CHANGE_ADDRESS
+    )
+    body = tx.transaction_body
+    outputs = body.outputs
+
+    assert len(outputs) == 4
+    assert outputs[0] == TransactionOutput(_OTHER_ADDRESS, 3000000)
+    assert outputs[1].address == _CHANGE_ADDRESS
+    assert not outputs[1].amount.multi_asset
+    assert outputs[2].amount.multi_asset == MultiAsset.from_primitive(
+        {b"1" * 28: {b"Token1": 5}}
+    )
+    assert outputs[3].amount.multi_asset == MultiAsset.from_primitive(
+        {b"2" * 28: {b"Token2": 3}}
+    )
+    assert all(o.address == _CHANGE_ADDRESS for o in outputs[1:])
+    assert body.fee >= fee(chain_context, len(tx.to_cbor()))
+    assert _split_inputs_total() == sum((o.amount for o in outputs), Value()) + Value(
+        body.fee
+    )
+
+
+def test_split_change_shortfall_falls_back_to_default(chain_context):
+    plain = _split_builder(chain_context).build(change_address=_CHANGE_ADDRESS)
+    strategy = _RecordingSplit(min_lovelace_per_output=15000000)
+
+    opted = _split_builder(chain_context, strategy).build(
+        change_address=_CHANGE_ADDRESS
+    )
+
+    # c1 < S = 30 ADA: the strategy declines at pass 1 and is not asked again
+    assert len(strategy.coins) == 1
+    assert strategy.coins[0] < 30000000
+    assert opted.to_cbor() == plain.to_cbor()
+
+
+def test_split_change_pass2_shortfall_falls_back_to_default(chain_context, caplog):
+    caplog.set_level(logging.INFO, logger="PyCardano")
+    probe = _RecordingSplit()
+    _split_builder(chain_context, probe).build(change_address=_CHANGE_ADDRESS)
+    c1 = probe.coins[0]
+    plain = _split_builder(chain_context).build(change_address=_CHANGE_ADDRESS)
+    # two token outputs at half of c1 each: S <= c1, and pass 2's coin is lower
+    strategy = _RecordingSplit(min_lovelace_per_output=c1 // 2)
+
+    opted = _split_builder(chain_context, strategy).build(
+        change_address=_CHANGE_ADDRESS
+    )
+
+    assert len(strategy.coins) == 2
+    first, second = strategy.coins
+    assert second < 2 * (c1 // 2) <= first == c1
+    assert opted.to_cbor() == plain.to_cbor()
+    assert any(
+        "_RecordingSplit fell back to the default change (pass2)" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def test_split_change_reaches_ex_units_draft(chain_context):
+    plutus_script = PlutusV1Script(b"dummy test script")
+    script_address = Address(plutus_script_hash(plutus_script))
+    datum = PlutusData()
+    script_utxo = UTxO(
+        TransactionInput.from_primitive(
+            ["18cbe6cadecd3f89b60e08e68e5e6c7d72d730aaa1ad21431590f7e6643438ef", 0]
+        ),
+        TransactionOutput(script_address, 10000000, datum_hash=datum.hash()),
+    )
+    builder = _split_builder(chain_context, SplitByPolicyChange())
+    builder.add_script_input(script_utxo, plutus_script, datum, Redeemer(PlutusData()))
+
+    drafts = []
+
+    def capture(cbor):
+        drafts.append(Transaction.from_cbor(cbor))
+        return {"spend:0": ExecutionUnits(399882, 175940720)}
+
+    with patch.object(chain_context, "evaluate_tx_cbor", side_effect=capture):
+        body = builder.build(change_address=_CHANGE_ADDRESS)
+
+    assert len(drafts) == 1
+    draft_outputs = drafts[0].transaction_body.outputs
+    assert len(body.outputs) == 4
+    assert len(draft_outputs) >= len(body.outputs)
+    # away from the fold threshold, the draft's change has the final shape
+    assert [o.amount.multi_asset for o in draft_outputs] == [
+        o.amount.multi_asset for o in body.outputs
+    ]
+    assert draft_outputs[1].amount.coin > body.outputs[1].amount.coin
+
+
+@pytest.mark.parametrize(
+    "make_selector",
+    [LargestFirstSelector, lambda: RandomImproveMultiAsset([0, 0])],
+    ids=["largest_first", "random_improve"],
+)
+def test_split_change_selection_unchanged(chain_context, make_selector):
+    utxos = _split_utxos() + [
+        UTxO(
+            TransactionInput.from_primitive([b"7" * 32, 2]),
+            TransactionOutput.from_primitive([_CHANGE_SENDER, 5000000]),
+        )
+    ]
+
+    def build(change_strategy):
+        builder = TransactionBuilder(
+            chain_context, [make_selector()], change_strategy=change_strategy
+        )
+        builder.add_input_address(_CHANGE_SENDER)
+        builder.add_output(TransactionOutput(_OTHER_ADDRESS, 3000000))
+        return builder.build(change_address=_CHANGE_ADDRESS)
+
+    with patch.object(chain_context, "utxos", return_value=utxos):
+        plain = build(None)
+        opted = build(SplitByPolicyChange())
+
+    assert opted.inputs == plain.inputs
+    assert len(opted.outputs) > len(plain.outputs)
+
+
+def test_split_change_change_only_build(chain_context):
+    builder = TransactionBuilder(chain_context, change_strategy=SplitByPolicyChange())
+    for utxo in _split_utxos():
+        builder.add_input(utxo)
+
+    body = builder.build(change_address=_CHANGE_ADDRESS)
+
+    expected = SplitByPolicyChange().change_outputs(
+        _split_inputs_total() - Value(body.fee), _CHANGE_ADDRESS, chain_context
+    )
+    assert len(expected) == 3
+    assert body.outputs == expected
+
+
+def test_split_change_accepts_a_str_change_address(chain_context):
+    with_address = _split_builder(chain_context, SplitByPolicyChange()).build(
+        change_address=_CHANGE_ADDRESS
+    )
+    with_str = _split_builder(chain_context, SplitByPolicyChange()).build(
+        change_address=str(_CHANGE_ADDRESS)
+    )
+
+    assert len(with_address.outputs) == 4
+    assert with_str.to_cbor() == with_address.to_cbor()
