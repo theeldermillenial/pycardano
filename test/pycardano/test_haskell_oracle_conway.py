@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from pycardano import Transaction
+from pycardano.exception import DeserializeException
 from pycardano.plutus import datum_hash
 from pycardano.serialization import dumps
 
@@ -49,8 +50,8 @@ VECTORS = json.loads(VECTORS_FILE.read_text())["vectors"]
 # redeemer index and tag; 5 the update field in Conway; 6 Plutus data bounds; 7
 # metadata bounds).
 PENDING_VERDICT: dict = {
+    "s4 allegra metadata text 65 bytes": "review defect 7",
     "s4 babbage metadata bytes 65": "review defect 7",
-    "s4 babbage tx 3 elements with aux data": "review defect 3",
     "s4 body update field": "review defect 5",
     "s4 datum bignum 65 bytes": "review defect 6",
     "s4 datum bignum tag non-minimal head": "review defect 6",
@@ -75,7 +76,6 @@ PENDING_VERDICT: dict = {
     "s4 datum true": "review defect 6",
     "s4 inline datum bytes 65": "review defect 6",
     "s4 inline datum tag 200": "review defect 6",
-    "s4 mary tx with metadata": "review defect 3",
     "s4 metadata alonzo form text 65 bytes": "review defect 7",
     "s4 metadata array form text 65 bytes": "review defect 7",
     "s4 metadata bignum 1": "review defect 7",
@@ -99,16 +99,9 @@ PENDING_VERDICT: dict = {
     "s4 redeemer map index 2^32": "review defect 4",
     "s4 redeemer map index as bignum": "review defect 4",
     "s4 redeemer map tag as bool": "review defect 4",
-    "s4 shelley metadata text 65 bytes": "review defect 3",
-    "s4 shelley tx with is-valid flag": "review defect 3",
-    "s4 shelley tx with metadata": "review defect 3",
-    "s4 tx 3 elements ending in false": "review defect 3",
-    "s4 tx 3 elements ending in true": "review defect 3",
-    "s4 tx 3 elements with aux data": "review defect 3",
-    "s4 tx indefinite 3 elements with aux data": "review defect 3",
 }
 PENDING_TXID: dict = {}
-PENDING_REENCODE = {"s4 tx 3 elements with null aux data": "review defect 3"}
+PENDING_REENCODE: dict = {}
 
 # Rows where pycardano disagrees with Haskell on purpose. None: a repeated redeemer
 # key, the last one, keeps the last entry as Haskell does (``Map.fromList``,
@@ -181,14 +174,10 @@ def test_accepted_tx_reencodes_byte_for_byte(vector):
     raw = bytes.fromhex(vector["cbor"])
     tx = _decode(vector)
     if "haskell_reencode" in vector:
-        # Sent without the is-valid flag: Haskell writes the flag back (``AlonzoTx``
-        # always encodes four elements, cardano-ledger-alonzo ``Tx.hs``).
-        raw = bytes.fromhex(vector["haskell_reencode"])
-    elif raw[0] == 0x9F:
         # A transaction is not memoized in Haskell either: it encodes as a definite
-        # array of its (memoized) parts (``toCBORForMempoolSubmission``,
-        # cardano-ledger-alonzo ``Tx.hs:540-564``).
-        raw = b"\x84" + raw[1:-1]
+        # array of its (memoized) parts, with the is-valid flag even when it was sent
+        # without (``AlonzoTx``, cardano-ledger-alonzo ``Tx.hs:540-564``).
+        raw = bytes.fromhex(vector["haskell_reencode"])
     assert tx.to_cbor() == raw
     body = tx.transaction_body
     assert body.original_cbor is not None
@@ -241,3 +230,40 @@ def test_native_script_hashes_over_original_bytes(vector):
 def test_redeemers_keep_original_bytes(vector):
     wits = _decode(vector).transaction_witness_set
     assert dumps(wits.redeemer) == bytes.fromhex(vector["redeemers_cbor"])
+
+
+def _vector(name):
+    (v,) = [v for v in VECTORS if v["name"] == name]
+    return v
+
+
+def test_three_element_transaction_is_valid_and_keeps_its_aux_data():
+    # [body, wits, aux]: the third element is not a bool, so it is the auxiliary
+    # data and the transaction is valid (cardano-ledger-alonzo ``Tx.hs:588-604``).
+    v = _vector("s4 tx 3 elements with aux data")
+    tx = _decode(v)
+    assert tx.valid is True
+    assert tx.auxiliary_data is not None
+    assert tx.auxiliary_data.original_cbor == bytes.fromhex("a10101")
+    assert str(tx.auxiliary_data.hash()) == v["haskell_auxdata_hash"]
+
+
+def test_shelley_transaction_has_no_flag():
+    # Shelley to Mary: [body, wits, aux], no flag (cardano-ledger-shelley
+    # ``Tx.hs:185-194``). It encodes back without one.
+    v = _vector("s4 shelley tx with metadata")
+    raw = bytes.fromhex(v["cbor"])
+    tx = _decode(v)
+    assert tx.valid is None
+    assert tx.auxiliary_data.original_cbor == bytes.fromhex("a10101")
+    assert tx.to_cbor() == raw
+    assert "haskell_reencode" not in v
+
+
+@pytest.mark.parametrize("version", [9, 10, 11])
+def test_bool_without_aux_data_is_refused(version):
+    # [body, wits, true]: a flag means a 4-element record, with the auxiliary data
+    # after it.
+    raw = bytes.fromhex(_vector("s4 tx 3 elements ending in true")["cbor"])
+    with pytest.raises(DeserializeException, match="AlonzoTx"):
+        Transaction.from_cbor(raw, protocol_version=version)

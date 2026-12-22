@@ -15,9 +15,9 @@ and the Plutus data and metadata bounds, and also use Shelley (2), Allegra (3) a
 Mary (4). For the accepted stage-2 to stage-4 vectors the oracle also decodes the
 witness set (kind ``witnesses``) and the auxiliary data (kind ``auxdata``) and
 returns their hashes over the original bytes, and the expected datum and native
-script hashes are computed from the vector's own bytes. A stage-4 vector Haskell
-re-encodes differently (a transaction sent without its is-valid flag) records that
-encoding.
+script hashes are computed from the vector's own bytes. A vector Haskell
+re-encodes differently (an indefinite transaction array, a transaction sent without
+its is-valid flag) records that encoding.
 
 The answers are written to ``conway_tx_decode.json`` next to this file. The test
 suite reads only that JSON, so running the tests needs no Docker and no oracle.
@@ -2275,8 +2275,9 @@ def build() -> dict:
         if (era, pv) != ("conway", PROTOCOL_VERSION[0]):
             entry["era"] = era
             entry["protocol_version"] = pv
-        if a["ok"] and name.startswith("s4 ") and a["canonical_reencode"] != raw.hex():
-            # Haskell writes the is-valid flag a transaction was sent without.
+        if a["ok"] and a["canonical_reencode"] != raw.hex():
+            # Haskell re-encodes the transaction array: a definite array, with the
+            # is-valid flag even when it was sent without.
             entry["haskell_reencode"] = a["canonical_reencode"]
         if a["ok"] and name.startswith(("s2 ", "s3 ", "s4 ")):
             hashes = expected_hashes(raw)

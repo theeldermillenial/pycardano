@@ -1028,6 +1028,13 @@ class Transaction(ArrayCBORSerializable):
     A decoded transaction is not memoized itself (``AlonzoTx`` is not ``MemoBytes``),
     but its body, witness set and auxiliary data are, so its id and every hash in it
     are taken over the original bytes.
+
+    From Alonzo (protocol version 5) the is-valid flag is there only when the third
+    element is a bool; without it the transaction is valid and has three elements
+    (cardano-ledger-alonzo ``Tx.hs:588-604``). It encodes with the flag, as
+    Haskell's ``AlonzoTx`` does. Shelley to Mary (versions 2 to 4) have no flag:
+    ``[body, witness set, auxiliary data]`` (cardano-ledger-shelley ``Tx.hs:185-194``);
+    such a transaction decodes with ``valid`` ``None`` and encodes without it.
     """
 
     transaction_body: TransactionBody
@@ -1054,6 +1061,35 @@ class Transaction(ArrayCBORSerializable):
     def id(self) -> TransactionId:
         return self.transaction_body.id
 
+    @classmethod
+    @limit_primitive_type(list, tuple, IndefiniteList)
+    def from_primitive(
+        cls: Type[Transaction], values: Union[list, tuple, IndefiniteList]
+    ) -> Transaction:
+        if not decoding_cbor():
+            return super(Transaction, cls).from_primitive(values)
+        n = len(values)
+        if decoding_protocol_version() < 5:
+            # ``RecD ShelleyTx <*! From <*! From <*! D (decodeNullStrictMaybe ...)``:
+            # exactly three elements, no flag.
+            check_arity("ShelleyTx", values, 3)
+            valid: Optional[bool] = None
+            aux = values[2]
+        else:
+            # ``decodeRecordNamed "AlonzoTx"``: after the body and the witness set,
+            # ``peekTokenType`` decides; only a bool is the flag. The record then has
+            # 4 elements with the flag and 3 without.
+            flagged = n >= 3 and type(values[2]) is bool
+            check_arity("AlonzoTx", values, 4 if flagged else 3)
+            valid = values[2] if flagged else True
+            aux = values[3] if flagged else values[2]
+        return cls(
+            TransactionBody.from_primitive(values[0]),
+            TransactionWitnessSet.from_primitive(values[1]),
+            valid,
+            None if aux is None else AuxiliaryData.from_primitive(aux),
+        )
+
     def _attach_cbor_memo(
         self, data: bytes, start: int, end: int, spans: Optional[CBORSpans] = None
     ) -> None:
@@ -1061,5 +1097,6 @@ class Transaction(ArrayCBORSerializable):
         items = spans.items(start)
         self.transaction_body._attach_cbor_memo(data, *items[0], spans)
         self.transaction_witness_set._attach_cbor_memo(data, *items[1], spans)
-        if len(items) > 3 and self.auxiliary_data is not None:
-            self.auxiliary_data._attach_cbor_memo(data, *items[3], spans)
+        if self.auxiliary_data is not None and len(items) in (3, 4):
+            # The auxiliary data is the last element, after the flag if there is one.
+            self.auxiliary_data._attach_cbor_memo(data, *items[-1], spans)
