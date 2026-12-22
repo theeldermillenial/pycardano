@@ -44,38 +44,18 @@ VECTORS = json.loads(VECTORS_FILE.read_text())["vectors"]
 # domains, 7 sets and maps, 8 value invariants, 9 addresses, 10 pool registration
 # and URL bounds.
 
-# Every row of the audit's fixes 1 to 13 is resolved. The stage-4 rows below wait
-# for the fix of the review defect named (1 repeated keys in Plutus data, metadata
-# and redeemers; 2 repeated keys before version 9; 3 the transaction array; 4 the
-# redeemer index and tag; 5 the update field in Conway; 6 Plutus data bounds; 7
-# metadata bounds).
-PENDING_VERDICT: dict = {
-    "s4 allegra metadata text 65 bytes": "review defect 7",
-    "s4 babbage metadata bytes 65": "review defect 7",
-    "s4 metadata alonzo form text 65 bytes": "review defect 7",
-    "s4 metadata array form text 65 bytes": "review defect 7",
-    "s4 metadata bignum 1": "review defect 7",
-    "s4 metadata bytes 65": "review defect 7",
-    "s4 metadata float": "review defect 7",
-    "s4 metadata indefinite bytes 65": "review defect 7",
-    "s4 metadata indefinite text 65 bytes": "review defect 7",
-    "s4 metadata label bignum": "review defect 7",
-    "s4 metadata label negative": "review defect 7",
-    "s4 metadata map key text 65 bytes": "review defect 7",
-    "s4 metadata nested text 65 bytes": "review defect 7",
-    "s4 metadata null": "review defect 7",
-    "s4 metadata self-described": "review defect 7",
-    "s4 metadata tag": "review defect 7",
-    "s4 metadata text 65 UTF-8 bytes": "review defect 7",
-    "s4 metadata text 65 bytes": "review defect 7",
-    "s4 metadata true": "review defect 7",
-}
+# Every row of the audit's fixes 1 to 13 and of the stage-4 review defects (1
+# repeated keys in Plutus data, metadata and redeemers; 2 repeated keys before
+# version 9; 3 the transaction array; 4 the redeemer index and tag; 5 the update
+# field in Conway; 6 Plutus data bounds; 7 metadata bounds) is resolved; none is
+# pending. A pending row maps its name to the fix it waits for.
+PENDING_VERDICT: dict = {}
 PENDING_TXID: dict = {}
 PENDING_REENCODE: dict = {}
 
-# Rows where pycardano disagrees with Haskell on purpose. None: a repeated redeemer
-# key, the last one, keeps the last entry as Haskell does (``Map.fromList``,
-# cardano-ledger-alonzo ``TxWits.hs:588-595``).
+# Rows where pycardano disagrees with Haskell on purpose: none. (The repeated
+# redeemer key listed here before now keeps the last entry, as Haskell's
+# ``Map.fromList`` does, cardano-ledger-alonzo ``TxWits.hs:588-595``.)
 KNOWN_DIVERGENCE: set = set()
 
 
