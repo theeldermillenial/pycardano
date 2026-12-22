@@ -88,8 +88,18 @@ sphinx-rtd-theme = ">=3.0.2"
 requires = ["poetry-core>=1.0.0"]
 build-backend = "poetry.core.masonry.api"
 
-[tool.uv]
-seed = true
+[tool.uv.sources]
+# TEMPORARY: the cbor2 6.x fork (theeldermillenial/cbor2, PR #1 head on branch
+# cardano/rfc8949-reader-strictness). It is pinned by commit until prebuilt wheels
+# are published from the fork; then this becomes a version pin and needs no Rust
+# toolchain. Building from this source needs Rust (maturin).
+cbor2 = { git = "https://github.com/theeldermillenial/cbor2", rev = "8f9f60319a664e0ea96e47f54f1a27373595ea7e" }
+
+[tool.uv.extra-build-variables]
+# setuptools_scm turns the fork's "6.1.5.post4" tag plus 3 commits into
+# "6.1.5.post4.post3", which is not a valid version, so the git build above fails.
+# Pin the version the build reports. Remove together with the git source.
+cbor2 = { SETUPTOOLS_SCM_PRETEND_VERSION = "6.1.5.post5.dev3" }
 
 
 [tool.pytest.ini_options]

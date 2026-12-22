@@ -65,7 +65,10 @@ jobs:
       - name: Install dependencies
         run: |
           poetry install
-          poetry run pip install "cbor2 @ git+https://github.com/theeldermillenial/cbor2.git@6.1.5.post2"
+          # TEMPORARY: theeldermillenial/cbor2 PR #1 head, the same commit pyproject.toml
+          # pins for uv, until wheels are published from the fork. setuptools_scm cannot
+          # derive a valid version for that commit, so the version is given.
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_CBOR2=6.1.5.post5.dev3 poetry run pip install "cbor2 @ git+https://github.com/theeldermillenial/cbor2.git@8f9f60319a664e0ea96e47f54f1a27373595ea7e"
       - name: Check the hooked decode is active
         run: |
           poetry run python -c "import pycardano.serialization as s; assert s._HAS_DECODE_HOOKS"
