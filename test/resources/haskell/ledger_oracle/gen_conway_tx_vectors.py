@@ -9,11 +9,15 @@ at protocol version 10 and, when Haskell accepts, returns the tx id computed ove
 the original body bytes. The stage-2 vectors (names starting with ``s2``) may name
 another era and protocol version (Babbage at 7, for the rules before version 9);
 the stage-3 vectors (``s3``) cover governance actions, addresses, pool registrations
-and bootstrap witnesses, Conway at 10 or Babbage at 7. For the accepted stage-2 and
-stage-3 vectors the oracle also decodes the witness set (kind ``witnesses``)
-and the auxiliary data (kind ``auxdata``) and returns their hashes over the
-original bytes, and the expected datum and native script hashes are computed from
-the vector's own bytes.
+and bootstrap witnesses, Conway at 10 or Babbage at 7. The stage-4 vectors (``s4``)
+cover repeated map keys, the transaction array, redeemer indexes, the update field
+and the Plutus data and metadata bounds, and also use Shelley (2), Allegra (3) and
+Mary (4). For the accepted stage-2 to stage-4 vectors the oracle also decodes the
+witness set (kind ``witnesses``) and the auxiliary data (kind ``auxdata``) and
+returns their hashes over the original bytes, and the expected datum and native
+script hashes are computed from the vector's own bytes. A stage-4 vector Haskell
+re-encodes differently (a transaction sent without its is-valid flag) records that
+encoding.
 
 The answers are written to ``conway_tx_decode.json`` next to this file. The test
 suite reads only that JSON, so running the tests needs no Docker and no oracle.
@@ -1638,6 +1642,474 @@ def stage3_vectors() -> dict:
     return V
 
 
+# --- Stage 4: review fixes --------------------------------------------------------
+#
+# Repeated map keys decided per decoder (Plutus data and metadatum maps keep every
+# pair, the redeemer map keeps the last entry, ``decodeMap`` fields refuse them from
+# version 9 and keep the last entry before), the transaction array with and without
+# the is-valid flag, Word32 redeemer indexes, the update field outside Conway, and
+# the Plutus data and metadata bounds.
+
+SHELLEY, ALLEGRA, MARY = ("shelley", 2), ("allegra", 3), ("mary", 4)
+
+
+def datum_wits(*datums: bytes) -> bytes:
+    return wits(None, (uint(4), set258(*datums)))
+
+
+def redeemer_list(data: bytes, index: bytes = uint(0), rtag: bytes = uint(0)):
+    return (uint(5), arr(arr(rtag, index, data, arr(uint(1), uint(1)))))
+
+
+def redeemer_map(data: bytes, index: bytes = uint(0), rtag: bytes = uint(0)):
+    return (uint(5), mp((arr(rtag, index), arr(data, arr(uint(1), uint(1))))))
+
+
+def inline_datum(datum: bytes) -> bytes:
+    return arr(
+        mp(
+            (uint(0), bs(ADDR)),
+            (uint(1), uint(2_000_000)),
+            (uint(2), arr(uint(1), tag(24, bs(datum)))),
+        )
+    )
+
+
+def shelley_body(*extra: tuple) -> bytes:
+    return mp(
+        (uint(0), arr(txin())),
+        (uint(1), arr(out())),
+        (uint(2), uint(200_000)),
+        (uint(3), uint(1_000)),
+        *extra,
+    )
+
+
+def indef_bytes(*chunks: bytes) -> bytes:
+    return b"\x5f" + b"".join(bs(c) for c in chunks) + b"\xff"
+
+
+def indef_text(*chunks: str) -> bytes:
+    return b"\x7f" + b"".join(text(c) for c in chunks) + b"\xff"
+
+
+def stage4_vectors() -> dict:
+    V = {}
+    dup_map = mp((uint(0), uint(1)), (uint(0), uint(2)))
+
+    # Repeated keys in Plutus data: Data's map is a list of pairs (plutus-core
+    # ``PlutusCore/Data.hs`` decodeMap), so every pair is kept.
+    V["s4 datum map repeated key"] = (tx(w=datum_wits(dup_map)), CONWAY)
+    V["s4 datum constr holding map with repeated key"] = (
+        tx(w=datum_wits(tag(121, arr(dup_map)))),
+        CONWAY,
+    )
+    V["s4 datum indefinite map repeated key"] = (
+        tx(w=datum_wits(indef_map((uint(0), uint(1)), (uint(0), uint(2))))),
+        CONWAY,
+    )
+    V["s4 datum map repeated key interleaved"] = (
+        tx(
+            w=datum_wits(mp((uint(0), uint(1)), (uint(1), uint(5)), (uint(0), uint(2))))
+        ),
+        CONWAY,
+    )
+    V["s4 datum nested map repeated key"] = (
+        tx(w=datum_wits(mp((uint(0), dup_map), (uint(1), arr(dup_map))))),
+        CONWAY,
+    )
+    V["s4 datum map key that repeats inside"] = (
+        tx(w=datum_wits(mp((dup_map, uint(1)), (dup_map, uint(2))))),
+        CONWAY,
+    )
+    V["s4 inline datum map repeated key"] = (
+        tx(body(outputs=inline_datum(dup_map))),
+        CONWAY,
+    )
+    V["s4 redeemer data map repeated key"] = (
+        tx(w=wits(None, redeemer_map(dup_map))),
+        CONWAY,
+    )
+    V["s4 babbage datum map repeated key"] = (
+        tx(body(inputs=arr(txin())), untagged_wits((uint(4), arr(dup_map)))),
+        BABBAGE,
+    )
+    V["s4 redeemers map repeated key, different data"] = (
+        tx(
+            w=wits(
+                None,
+                (
+                    uint(5),
+                    mp(
+                        (arr(uint(0), uint(0)), arr(uint(7), arr(uint(1), uint(1)))),
+                        (arr(uint(1), uint(0)), arr(uint(8), arr(uint(1), uint(1)))),
+                        (arr(uint(0), uint(0)), arr(uint(9), arr(uint(2), uint(2)))),
+                    ),
+                ),
+            )
+        ),
+        CONWAY,
+    )
+
+    # Repeated keys in metadata: a metadatum map is a list of pairs
+    # (cardano-ledger-core ``Metadata.hs`` decodeMapN); the label map is decodeMap.
+    V["s4 metadata nested map repeated key"] = (
+        tx(aux=mp((uint(1), mp((text("a"), uint(1)), (text("a"), uint(2)))))),
+        CONWAY,
+    )
+    V["s4 metadata map in list repeated key"] = (
+        tx(aux=mp((uint(1), arr(dup_map)))),
+        CONWAY,
+    )
+    V["s4 metadata alonzo form nested map repeated key"] = (
+        tx(aux=tag(259, mp((uint(0), mp((uint(1), dup_map)))))),
+        CONWAY,
+    )
+    V["s4 metadata label repeated"] = (
+        tx(aux=mp((uint(1), uint(1)), (uint(1), uint(2)))),
+        CONWAY,
+    )
+    V["s4 babbage metadata label repeated"] = (
+        tx(
+            body(inputs=arr(txin())),
+            untagged_wits(),
+            aux=mp((uint(1), uint(1)), (uint(1), uint(2))),
+        ),
+        BABBAGE,
+    )
+
+    # Repeated keys in decodeMap fields: refused from version 9, the last entry kept
+    # before (cardano-ledger-binary ``Decoder.hs`` decodeMapByKey).
+    wdr = (uint(5), mp((bs(REWARD), uint(1)), (bs(REWARD), uint(2))))
+    mint = (
+        uint(9),
+        mp(
+            (bs(POLICY), mp((bs(b"a"), uint(1)))), (bs(POLICY), mp((bs(b"b"), uint(2))))
+        ),
+    )
+    mint_inner = (
+        uint(9),
+        mp((bs(POLICY), mp((bs(b"a"), uint(1)), (bs(b"a"), uint(2))))),
+    )
+    out_ma = arr(
+        out(
+            val=arr(
+                uint(2_000_000),
+                mp(
+                    (bs(POLICY), mp((bs(b"a"), uint(1)))),
+                    (bs(POLICY), mp((bs(b"a"), uint(2)))),
+                ),
+            )
+        )
+    )
+    V["s4 withdrawals repeated account"] = (tx(body(wdr)), CONWAY)
+    V["s4 mint repeated policy"] = (tx(body(mint)), CONWAY)
+    V["s4 mint repeated asset name"] = (tx(body(mint_inner)), CONWAY)
+    V["s4 output multiasset repeated policy"] = (tx(body(outputs=out_ma)), CONWAY)
+    bin_ = arr(txin())
+    bw = untagged_wits()
+    V["s4 babbage withdrawals repeated account"] = (
+        tx(body(wdr, inputs=bin_), bw),
+        BABBAGE,
+    )
+    V["s4 babbage mint repeated policy"] = (tx(body(mint, inputs=bin_), bw), BABBAGE)
+    V["s4 babbage mint repeated asset name"] = (
+        tx(body(mint_inner, inputs=bin_), bw),
+        BABBAGE,
+    )
+    V["s4 babbage output multiasset repeated policy"] = (
+        tx(body(inputs=bin_, outputs=out_ma), bw),
+        BABBAGE,
+    )
+    V["s4 voting procedures repeated voter"] = (
+        tx(
+            body(
+                (
+                    uint(19),
+                    mp(
+                        (
+                            arr(uint(4), bs(PKH)),
+                            mp((gov_action_id(), arr(uint(1), NULL))),
+                        ),
+                        (
+                            arr(uint(4), bs(PKH)),
+                            mp((gov_action_id(), arr(uint(0), NULL))),
+                        ),
+                    ),
+                )
+            )
+        ),
+        CONWAY,
+    )
+    # Records (decodeSparse / SparseKeyed) refuse a repeated field at every version.
+    V["s4 babbage body fee key repeated"] = (
+        tx(body((uint(2), uint(300_000)), inputs=bin_), bw),
+        BABBAGE,
+    )
+    V["s4 babbage output map form key repeated"] = (
+        tx(
+            body(
+                inputs=bin_,
+                outputs=arr(
+                    mp((uint(0), bs(ADDR)), (uint(1), uint(5)), (uint(1), uint(6)))
+                ),
+            ),
+            bw,
+        ),
+        BABBAGE,
+    )
+    V["s4 witness set key repeated"] = (
+        tx(
+            w=mp(
+                (uint(0), set258(arr(bs(VKEY), bs(SIG)))),
+                (uint(0), set258(arr(bs(VKEY), bs(SIG)))),
+            )
+        ),
+        CONWAY,
+    )
+
+    # The transaction array (cardano-ledger-alonzo ``Tx.hs`` decCBOR): the is-valid
+    # flag only when the third element is a bool; Shelley to Mary have no flag.
+    md = mp((uint(1), uint(1)))
+    V["s4 tx 3 elements with aux data"] = (arr(body(), wits(), md), CONWAY)
+    V["s4 tx 3 elements with null aux data"] = (arr(body(), wits(), NULL), CONWAY)
+    V["s4 tx 3 elements ending in false"] = (arr(body(), wits(), FALSE), CONWAY)
+    V["s4 tx 3 elements ending in true"] = (arr(body(), wits(), TRUE), CONWAY)
+    V["s4 tx indefinite 3 elements with aux data"] = (
+        b"\x9f" + body() + wits() + md + b"\xff",
+        CONWAY,
+    )
+    V["s4 tx 4 elements, aux data then bool"] = (arr(body(), wits(), md, TRUE), CONWAY)
+    V["s4 tx 5 elements"] = (arr(body(), wits(), TRUE, NULL, NULL), CONWAY)
+    V["s4 babbage tx 3 elements with aux data"] = (
+        arr(body(inputs=bin_), bw, md),
+        BABBAGE,
+    )
+    V["s4 shelley tx with metadata"] = (arr(shelley_body(), bw, md), SHELLEY)
+    V["s4 shelley tx without aux data"] = (arr(shelley_body(), bw, NULL), SHELLEY)
+    V["s4 shelley tx with is-valid flag"] = (
+        arr(shelley_body(), bw, TRUE, NULL),
+        SHELLEY,
+    )
+    V["s4 shelley metadata text 65 bytes"] = (
+        arr(shelley_body(), bw, mp((uint(1), text("a" * 65)))),
+        SHELLEY,
+    )
+    V["s4 allegra metadata text 65 bytes"] = (
+        arr(shelley_body(), bw, mp((uint(1), text("a" * 65)))),
+        ALLEGRA,
+    )
+    V["s4 mary tx with metadata"] = (arr(shelley_body(), bw, md), MARY)
+
+    # Redeemer indexes are Word32, tags Word8 (``decCBORGroup`` of ``PlutusPurpose
+    # AsIx``).
+    big = 1 << 32
+    V["s4 redeemer map index 2^32 - 1"] = (
+        tx(w=wits(None, redeemer_map(uint(0), uint(big - 1)))),
+        CONWAY,
+    )
+    V["s4 redeemer map index 2^32"] = (
+        tx(w=wits(None, redeemer_map(uint(0), uint(big)))),
+        CONWAY,
+    )
+    V["s4 redeemer list index 2^32"] = (
+        tx(w=wits(None, redeemer_list(uint(0), uint(big)))),
+        CONWAY,
+    )
+    V["s4 redeemer map index as bignum"] = (
+        tx(w=wits(None, redeemer_map(uint(0), bignum(1)))),
+        CONWAY,
+    )
+    V["s4 redeemer map tag 6"] = (
+        tx(w=wits(None, redeemer_map(uint(0), rtag=uint(6)))),
+        CONWAY,
+    )
+    V["s4 redeemer map tag as bool"] = (
+        tx(w=wits(None, redeemer_map(uint(0), rtag=TRUE))),
+        CONWAY,
+    )
+
+    # The update field (body key 6) exists up to Babbage, not in Conway.
+    update = arr(mp((bs(bytes(28)), mp((uint(0), uint(44))))), uint(0))
+    V["s4 body update field"] = (tx(body((uint(6), update))), CONWAY)
+    V["s4 babbage body update field"] = (
+        tx(body((uint(6), update), inputs=bin_), bw),
+        BABBAGE,
+    )
+
+    # Plutus data bounds (plutus-core ``PlutusCore/Data.hs`` decodeData).
+    V["s4 datum bytes 64"] = (tx(w=datum_wits(bs(bytes(64)))), CONWAY)
+    V["s4 datum bytes 65"] = (tx(w=datum_wits(bs(bytes(65)))), CONWAY)
+    V["s4 datum indefinite bytes chunks 64 and 64"] = (
+        tx(w=datum_wits(indef_bytes(bytes(64), bytes(64)))),
+        CONWAY,
+    )
+    V["s4 datum indefinite bytes chunk 65"] = (
+        tx(w=datum_wits(indef_bytes(bytes(65)))),
+        CONWAY,
+    )
+    V["s4 datum bytes 65 inside constr"] = (
+        tx(w=datum_wits(tag(121, arr(bs(bytes(65)))))),
+        CONWAY,
+    )
+    V["s4 inline datum bytes 65"] = (
+        tx(body(outputs=inline_datum(bs(bytes(65))))),
+        CONWAY,
+    )
+    V["s4 inline datum tag 200"] = (
+        tx(body(outputs=inline_datum(tag(200, arr())))),
+        CONWAY,
+    )
+    V["s4 redeemer data bytes 65"] = (
+        tx(w=wits(None, redeemer_map(bs(bytes(65))))),
+        CONWAY,
+    )
+    V["s4 redeemer list data tag 200"] = (
+        tx(w=wits(None, redeemer_list(tag(200, arr())))),
+        CONWAY,
+    )
+    V["s4 datum tag 200"] = (tx(w=datum_wits(tag(200, arr()))), CONWAY)
+    V["s4 datum tag 128"] = (tx(w=datum_wits(tag(128, arr()))), CONWAY)
+    V["s4 datum tag 127"] = (tx(w=datum_wits(tag(127, arr()))), CONWAY)
+    V["s4 datum tag 1280"] = (tx(w=datum_wits(tag(1280, arr()))), CONWAY)
+    V["s4 datum tag 1400"] = (tx(w=datum_wits(tag(1400, arr()))), CONWAY)
+    V["s4 datum tag 1401"] = (tx(w=datum_wits(tag(1401, arr()))), CONWAY)
+    V["s4 datum tag 121 non-minimal head"] = (
+        tx(w=datum_wits(b"\xd9\x00\x79" + arr())),
+        CONWAY,
+    )
+    V["s4 datum tag 121 holding a map"] = (
+        tx(w=datum_wits(tag(121, mp((uint(0), uint(1)))))),
+        CONWAY,
+    )
+    V["s4 datum tag 121 holding an int"] = (tx(w=datum_wits(tag(121, uint(0)))), CONWAY)
+    V["s4 datum tag 102"] = (tx(w=datum_wits(tag(102, arr(uint(5), arr())))), CONWAY)
+    V["s4 datum tag 102 indefinite"] = (
+        tx(w=datum_wits(tag(102, b"\x9f" + uint(5) + arr(uint(1)) + b"\xff"))),
+        CONWAY,
+    )
+    V["s4 datum tag 102 three elements"] = (
+        tx(w=datum_wits(tag(102, arr(uint(5), arr(), uint(0))))),
+        CONWAY,
+    )
+    V["s4 datum tag 102 one element"] = (
+        tx(w=datum_wits(tag(102, arr(uint(5))))),
+        CONWAY,
+    )
+    V["s4 datum tag 102 constructor 2^64"] = (
+        tx(w=datum_wits(tag(102, arr(bignum(1 << 64), arr())))),
+        CONWAY,
+    )
+    V["s4 datum tag 102 constructor as bignum"] = (
+        tx(w=datum_wits(tag(102, arr(bignum(5), arr())))),
+        CONWAY,
+    )
+    V["s4 datum tag 102 constructor negative"] = (
+        tx(w=datum_wits(tag(102, arr(nint(-1), arr())))),
+        CONWAY,
+    )
+    V["s4 datum tag 102 fields not a list"] = (
+        tx(w=datum_wits(tag(102, arr(uint(5), uint(0))))),
+        CONWAY,
+    )
+    V["s4 datum tag 102 holding a map"] = (
+        tx(w=datum_wits(tag(102, mp((uint(5), arr()))))),
+        CONWAY,
+    )
+    V["s4 datum bignum 64 bytes"] = (
+        tx(w=datum_wits(tag(2, bs(b"\x01" * 64)))),
+        CONWAY,
+    )
+    V["s4 datum bignum 65 bytes"] = (
+        tx(w=datum_wits(tag(2, bs(b"\x01" * 65)))),
+        CONWAY,
+    )
+    V["s4 datum negative bignum"] = (tx(w=datum_wits(tag(3, bs(b"\x01" * 9)))), CONWAY)
+    V["s4 datum bignum indefinite bytes"] = (
+        tx(w=datum_wits(tag(2, indef_bytes(b"\x01" * 64, b"\x01")))),
+        CONWAY,
+    )
+    V["s4 datum bignum tag non-minimal head"] = (
+        tx(w=datum_wits(b"\xd8\x02" + bs(b"\x01"))),
+        CONWAY,
+    )
+    V["s4 datum bignum holding an int"] = (tx(w=datum_wits(tag(2, uint(1)))), CONWAY)
+    V["s4 datum text"] = (tx(w=datum_wits(text("a"))), CONWAY)
+    V["s4 datum true"] = (tx(w=datum_wits(TRUE)), CONWAY)
+    V["s4 datum null"] = (tx(w=datum_wits(NULL)), CONWAY)
+    V["s4 datum float"] = (tx(w=datum_wits(b"\xf9\x3c\x00")), CONWAY)
+    V["s4 datum tag 258"] = (tx(w=datum_wits(tag(258, arr()))), CONWAY)
+    V["s4 datum self-described"] = (tx(w=datum_wits(tag(55799, uint(1)))), CONWAY)
+    V["s4 datum tag 24"] = (tx(w=datum_wits(tag(24, bs(uint(1))))), CONWAY)
+    V["s4 datum uint 8-byte head"] = (
+        tx(w=datum_wits(b"\x1b" + (1).to_bytes(8, "big"))),
+        CONWAY,
+    )
+
+    # Metadata bounds (cardano-ledger-core ``Metadata.hs`` decodeMetadatum): text and
+    # bytes at most 64 bytes from version 3, integers only as major types 0 and 1,
+    # labels Word64.
+    def meta(v: bytes) -> bytes:
+        return mp((uint(1), v))
+
+    V["s4 metadata text 64 bytes"] = (tx(aux=meta(text("a" * 64))), CONWAY)
+    V["s4 metadata text 65 bytes"] = (tx(aux=meta(text("a" * 65))), CONWAY)
+    V["s4 metadata text 65 UTF-8 bytes"] = (
+        tx(aux=meta(text("a" * 62 + "\u20ac"))),
+        CONWAY,
+    )
+    V["s4 metadata indefinite text 65 bytes"] = (
+        tx(aux=meta(indef_text("a" * 40, "a" * 25))),
+        CONWAY,
+    )
+    V["s4 metadata bytes 64"] = (tx(aux=meta(bs(bytes(64)))), CONWAY)
+    V["s4 metadata bytes 65"] = (tx(aux=meta(bs(bytes(65)))), CONWAY)
+    V["s4 metadata indefinite bytes 64"] = (
+        tx(aux=meta(indef_bytes(bytes(40), bytes(24)))),
+        CONWAY,
+    )
+    V["s4 metadata indefinite bytes 65"] = (
+        tx(aux=meta(indef_bytes(bytes(40), bytes(25)))),
+        CONWAY,
+    )
+    V["s4 metadata nested text 65 bytes"] = (
+        tx(aux=meta(arr(mp((text("k"), text("a" * 65)))))),
+        CONWAY,
+    )
+    V["s4 metadata map key text 65 bytes"] = (
+        tx(aux=meta(mp((text("a" * 65), uint(1))))),
+        CONWAY,
+    )
+    V["s4 metadata bignum 1"] = (tx(aux=meta(bignum(1))), CONWAY)
+    V["s4 metadata integer 2^64 - 1"] = (tx(aux=meta(uint((1 << 64) - 1))), CONWAY)
+    V["s4 metadata integer -2^64"] = (tx(aux=meta(nint(-(1 << 64)))), CONWAY)
+    V["s4 metadata label bignum"] = (tx(aux=mp((bignum(1), uint(1)))), CONWAY)
+    V["s4 metadata label 2^64 - 1"] = (
+        tx(aux=mp((uint((1 << 64) - 1), uint(1)))),
+        CONWAY,
+    )
+    V["s4 metadata label negative"] = (tx(aux=mp((nint(-1), uint(1)))), CONWAY)
+    V["s4 metadata label text"] = (tx(aux=mp((text("a"), uint(1)))), CONWAY)
+    V["s4 metadata tag"] = (tx(aux=meta(tag(121, arr()))), CONWAY)
+    V["s4 metadata true"] = (tx(aux=meta(TRUE)), CONWAY)
+    V["s4 metadata null"] = (tx(aux=meta(NULL)), CONWAY)
+    V["s4 metadata float"] = (tx(aux=meta(b"\xf9\x3c\x00")), CONWAY)
+    V["s4 metadata self-described"] = (tx(aux=meta(tag(55799, uint(1)))), CONWAY)
+    V["s4 metadata alonzo form text 65 bytes"] = (
+        tx(aux=tag(259, mp((uint(0), meta(text("a" * 65)))))),
+        CONWAY,
+    )
+    V["s4 metadata array form text 65 bytes"] = (
+        tx(aux=arr(meta(text("a" * 65)), arr())),
+        CONWAY,
+    )
+    V["s4 babbage metadata bytes 65"] = (
+        tx(body(inputs=bin_), bw, aux=meta(bs(bytes(65)))),
+        BABBAGE,
+    )
+    return V
+
+
 # --- independent CBOR item boundaries (for the expected hashes) --------------------
 
 
@@ -1729,8 +2201,11 @@ def expected_hashes(raw: bytes) -> dict:
     if 5 in wits:
         out["redeemers_cbor"] = raw[wits[5][0] : wits[5][1]].hex()
     out["witnesses_cbor"] = raw[tx_items[1][0] : tx_items[1][1]].hex()
-    if len(tx_items) > 3 and raw[tx_items[3][0]] != 0xF6:
-        out["auxdata_cbor"] = raw[tx_items[3][0] : tx_items[3][1]].hex()
+    # The auxiliary data is the last element: the fourth after an is-valid flag, the
+    # third without one (an accepted 3-element transaction has no flag).
+    aux = tx_items[-1] if len(tx_items) in (3, 4) else None
+    if aux is not None and raw[aux[0]] not in (0xF4, 0xF5, 0xF6):
+        out["auxdata_cbor"] = raw[aux[0] : aux[1]].hex()
     return out
 
 
@@ -1785,6 +2260,7 @@ def build() -> dict:
     }
     V.update(stage2_vectors())
     V.update(stage3_vectors())
+    V.update(stage4_vectors())
     answers = ask_oracle([("tx", era, pv, raw) for raw, (era, pv) in V.values()])
     vectors_out = []
     part_requests = []
@@ -1799,7 +2275,10 @@ def build() -> dict:
         if (era, pv) != ("conway", PROTOCOL_VERSION[0]):
             entry["era"] = era
             entry["protocol_version"] = pv
-        if a["ok"] and name.startswith(("s2 ", "s3 ")):
+        if a["ok"] and name.startswith("s4 ") and a["canonical_reencode"] != raw.hex():
+            # Haskell writes the is-valid flag a transaction was sent without.
+            entry["haskell_reencode"] = a["canonical_reencode"]
+        if a["ok"] and name.startswith(("s2 ", "s3 ", "s4 ")):
             hashes = expected_hashes(raw)
             for kind in ("witnesses", "auxdata"):
                 if f"{kind}_cbor" in hashes:
