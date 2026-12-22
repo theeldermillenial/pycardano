@@ -95,10 +95,6 @@ PENDING_VERDICT: dict = {
     "s4 metadata true": "review defect 7",
     "s4 redeemer data bytes 65": "review defect 6",
     "s4 redeemer list data tag 200": "review defect 6",
-    "s4 redeemer list index 2^32": "review defect 4",
-    "s4 redeemer map index 2^32": "review defect 4",
-    "s4 redeemer map index as bignum": "review defect 4",
-    "s4 redeemer map tag as bool": "review defect 4",
 }
 PENDING_TXID: dict = {}
 PENDING_REENCODE: dict = {}

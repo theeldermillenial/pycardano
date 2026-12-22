@@ -1924,6 +1924,22 @@ def stage4_vectors() -> dict:
         tx(w=wits(None, redeemer_map(uint(0), rtag=uint(6)))),
         CONWAY,
     )
+    V["s4 redeemer map tag 5"] = (
+        tx(w=wits(None, redeemer_map(uint(0), rtag=uint(5)))),
+        CONWAY,
+    )
+    V["s4 babbage redeemer tag 3"] = (
+        tx(body(inputs=bin_), untagged_wits(redeemer_list(uint(0), rtag=uint(3)))),
+        BABBAGE,
+    )
+    V["s4 babbage redeemer tag 4"] = (
+        tx(body(inputs=bin_), untagged_wits(redeemer_list(uint(0), rtag=uint(4)))),
+        BABBAGE,
+    )
+    V["s4 babbage redeemer index 2^32"] = (
+        tx(body(inputs=bin_), untagged_wits(redeemer_list(uint(0), uint(big)))),
+        BABBAGE,
+    )
     V["s4 redeemer map tag as bool"] = (
         tx(w=wits(None, redeemer_map(uint(0), rtag=TRUE))),
         CONWAY,

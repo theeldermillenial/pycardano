@@ -16,7 +16,15 @@ from nacl.encoding import RawEncoder
 from nacl.hash import blake2b
 from typeguard import typechecked
 
-from pycardano._strict import check_arity, ex_units_word, word_hook
+from pycardano._strict import (
+    check_arity,
+    decoding_cbor,
+    decoding_protocol_version,
+    ex_units_word,
+    word8,
+    word32,
+    word_hook,
+)
 from pycardano.cbor import FrozenDict
 from pycardano.exception import DeserializeException, InvalidArgumentException
 from pycardano.hash import DATUM_HASH_SIZE, SCRIPT_HASH_SIZE, DatumHash, ScriptHash
@@ -1062,6 +1070,13 @@ class RedeemerTag(CBORSerializable, Enum):
     @classmethod
     @limit_primitive_type(int)
     def from_primitive(cls: Type[RedeemerTag], value: int) -> RedeemerTag:
+        if decoding_cbor():
+            # ``decCBORGroup`` of ``PlutusPurpose AsIx``: a ``decodeWord8`` tag, 0 to 5
+            # in Conway (cardano-ledger-conway ``Scripts.hs:292-300``), 0 to 3 before
+            # (cardano-ledger-alonzo ``Scripts.hs:407-413``).
+            word8(value, "Redeemer tag")
+            if value > (5 if decoding_protocol_version() >= 9 else 3):
+                raise DeserializeException(f"Unexpected tag for PlutusPurpose: {value}")
         return cls(value)
 
 
@@ -1108,7 +1123,8 @@ class Redeemer(ArrayCBORSerializable):
             values[2] = RawPlutusData.from_primitive(values[2])
         redeemer = super(Redeemer, cls).from_primitive([values[2], values[3]])
         redeemer.tag = RedeemerTag.from_primitive(values[0])
-        redeemer.index = values[1]
+        # The index of ``AsIx`` is a ``Word32`` (``decCBOR`` of ``AsIx``).
+        redeemer.index = word32(values[1], "Redeemer index")
         return redeemer
 
 
@@ -1123,7 +1139,8 @@ class RedeemerKey(ArrayCBORSerializable):
     def from_primitive(cls: Type[RedeemerKey], values: list) -> RedeemerKey:
         check_arity("RedeemerKey", values, 2)
         tag = RedeemerTag.from_primitive(values[0])
-        index = values[1]
+        # The index of ``AsIx`` is a ``Word32`` (``decCBOR`` of ``AsIx``).
+        index = word32(values[1], "Redeemer index")
         return cls(tag, index)
 
     def __eq__(self, other):

@@ -660,3 +660,41 @@ def test_load_plutus_script():
         Address(plutus_script_hash(script), network=Network.TESTNET).encode()
         == "addr_test1wrmz3pjz4dmfxj0fc0a0eyw69tp6h7mpndzf9g3kttq9cqqqw47ym"
     )
+
+
+@pytest.mark.parametrize(
+    "cbor_hex",
+    [
+        "82001b0000000100000000",  # [0, 2^32]
+        "8200c24101",  # [0, bignum 1]
+        "82f500",  # [true, 0]
+        "820600",  # [6, 0]
+    ],
+)
+def test_redeemer_key_tag_and_index_domains(cbor_hex):
+    # ``decCBORGroup`` of ``PlutusPurpose AsIx``: a Word8 tag (0 to 5 in Conway) and
+    # a Word32 index.
+    with pytest.raises(DeserializeException):
+        RedeemerKey.from_cbor(cbor_hex)
+
+
+def test_redeemer_key_index_word32_max():
+    key = RedeemerKey.from_cbor("82001affffffff")
+    assert key.index == 2**32 - 1
+
+
+def test_redeemer_list_form_index_is_word32():
+    # [0, 2^32, 0, [1, 1]]
+    with pytest.raises(DeserializeException):
+        Redeemer.from_cbor("84001b00000001000000000082 0101".replace(" ", ""))
+
+
+def test_redeemer_tags_before_conway():
+    # Voting (4) and proposing (5) are Conway purposes.
+    assert (
+        RedeemerKey.from_cbor("820300", protocol_version=7).tag
+        == RedeemerTag.WITHDRAWAL
+    )
+    with pytest.raises(DeserializeException):
+        RedeemerKey.from_cbor("820400", protocol_version=7)
+    assert RedeemerKey.from_cbor("820400").tag == RedeemerTag.VOTING
