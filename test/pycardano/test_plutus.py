@@ -24,6 +24,7 @@ from pycardano.plutus import (
     RedeemerTag,
     RedeemerValue,
     Unit,
+    check_plutus_data,
     id_map,
     plutus_script_hash,
 )
@@ -660,3 +661,124 @@ def test_load_plutus_script():
         Address(plutus_script_hash(script), network=Network.TESTNET).encode()
         == "addr_test1wrmz3pjz4dmfxj0fc0a0eyw69tp6h7mpndzf9g3kttq9cqqqw47ym"
     )
+
+
+@pytest.mark.parametrize(
+    "cbor_hex",
+    [
+        "82001b0000000100000000",  # [0, 2^32]
+        "8200c24101",  # [0, bignum 1]
+        "82f500",  # [true, 0]
+        "820600",  # [6, 0]
+    ],
+)
+def test_redeemer_key_tag_and_index_domains(cbor_hex):
+    # ``decCBORGroup`` of ``PlutusPurpose AsIx``: a Word8 tag (0 to 5 in Conway) and
+    # a Word32 index.
+    with pytest.raises(DeserializeException):
+        RedeemerKey.from_cbor(cbor_hex)
+
+
+def test_redeemer_key_index_word32_max():
+    key = RedeemerKey.from_cbor("82001affffffff")
+    assert key.index == 2**32 - 1
+
+
+def test_redeemer_list_form_index_is_word32():
+    # [0, 2^32, 0, [1, 1]]
+    with pytest.raises(DeserializeException):
+        Redeemer.from_cbor("84001b00000001000000000082 0101".replace(" ", ""))
+
+
+def test_redeemer_tags_before_conway():
+    # Voting (4) and proposing (5) are Conway purposes.
+    assert (
+        RedeemerKey.from_cbor("820300", protocol_version=7).tag
+        == RedeemerTag.WITHDRAWAL
+    )
+    with pytest.raises(DeserializeException):
+        RedeemerKey.from_cbor("820400", protocol_version=7)
+    assert RedeemerKey.from_cbor("820400").tag == RedeemerTag.VOTING
+
+
+# What plutus-core's ``decodeData`` (``PlutusCore/Data.hs``) accepts. Every case
+# below was sent to the Haskell ledger oracle as a witness datum of a Conway
+# transaction (as the "s4 datum" rows of test/resources/haskell/ledger_oracle are),
+# and Haskell's verdict is the one asserted.
+VALID_DATA = [
+    "00",
+    "1b0000000000000001",  # an int with an 8-byte head
+    "3bffffffffffffffff",  # -2^64
+    "5840" + "00" * 64,  # 64 bytes
+    "5f5840" + "00" * 64 + "5840" + "00" * 64 + "ff",  # chunks of 64 bytes
+    "c25840" + "01" * 64,  # bignum of 64 bytes
+    "c35f4101ff",  # negative bignum, indefinite bytes
+    "d87980",
+    "d87f80",  # 127
+    "d9050080",  # 1280
+    "d9057880",  # 1400
+    "d9007980",  # 121 with a 2-byte tag head
+    "d86682059f01ff",  # 102([5, [_ 1]])
+    "d8669f0580ff",  # 102([_ 5, []])
+    "a200010002",  # repeated map keys
+    "bf9f01ff80ff",
+]
+
+INVALID_DATA = [
+    "5841" + "00" * 65,  # 65 bytes
+    "5f5841" + "00" * 65 + "ff",  # a 65-byte chunk
+    "d8798158 41".replace(" ", "") + "00" * 65,  # inside a constructor
+    "c25841" + "01" * 65,  # bignum payload of 65 bytes
+    "d8024101",  # bignum with a 2-byte tag head: tag 2 is not a constructor
+    "c201",  # bignum holding an int
+    "6161",  # text
+    "f5",
+    "f6",
+    "f93c00",
+    "d88080",  # 128
+    "d9057980",  # 1401
+    "d8c880",  # 200
+    "d9010280",  # 258
+    "d9d9f701",  # 55799
+    "d8184101",  # 24
+    "d879a0",  # 121 holding a map
+    "d87900",  # 121 holding an int
+    "d86683058000",  # 102 with three elements
+    "d8668105",  # 102 with one element
+    "d86682c249010000000000000000 80".replace(" ", ""),  # constructor 2^64
+    "d86682c2410580",  # constructor as a bignum
+    "d866822080",  # negative constructor
+    "d86682 0500".replace(" ", ""),  # fields not a list
+    "d866a10580",  # 102 holding a map
+    "d8669f058001ff",  # 102([_ 5, [], 1])
+]
+
+
+@pytest.mark.parametrize("cbor_hex", VALID_DATA)
+def test_valid_plutus_data_decodes(cbor_hex):
+    raw = bytes.fromhex(cbor_hex)
+    check_plutus_data(raw)
+    datum = RawPlutusData.from_cbor(raw)
+    assert datum.to_cbor() == raw
+
+
+@pytest.mark.parametrize("cbor_hex", INVALID_DATA)
+def test_invalid_plutus_data_is_refused(cbor_hex):
+    raw = bytes.fromhex(cbor_hex)
+    with pytest.raises(DeserializeException):
+        check_plutus_data(raw)
+    with pytest.raises(DeserializeException):
+        RawPlutusData.from_cbor(raw)
+
+
+def test_redeemer_data_is_checked():
+    # [0, 0, h'00' * 65, [1, 1]]
+    raw = bytes.fromhex("84000058 41".replace(" ", "") + "00" * 65 + "820101")
+    with pytest.raises(DeserializeException, match="exceeds 64 bytes"):
+        Redeemer.from_cbor(raw)
+    # {[0, 0]: [200([]), [1, 1]]}
+    raw = bytes.fromhex("a1820000 82d8c880820101".replace(" ", ""))
+    with pytest.raises(DeserializeException, match="Unrecognized tag 200"):
+        RedeemerMap.from_cbor(raw)
+    with pytest.raises(DeserializeException, match="Unrecognized tag 200"):
+        RedeemerValue.from_cbor(bytes.fromhex("82d8c880820101"))

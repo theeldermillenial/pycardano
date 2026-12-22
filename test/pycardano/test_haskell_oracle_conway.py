@@ -1,0 +1,219 @@
+"""Differential tests: pycardano's decode verdicts against the Haskell ledger.
+
+The vectors in test/resources/haskell/ledger_oracle/conway_tx_decode.json are
+hand-built Conway transactions with the Haskell ledger's answer for each one,
+recorded from the cardano-node 11.2.4 ledger libraries (see
+gen_conway_tx_vectors.py next to the JSON). The answers are frozen, so these
+tests need neither Docker nor the oracle.
+
+For every vector pycardano must accept exactly when Haskell accepts, decoding at
+the vector's protocol version. For every vector Haskell accepts, the tx id
+pycardano computes must equal Haskell's tx id (blake2b-256 of the original body
+bytes), the transaction must re-encode byte for byte, and for the stage-2 vectors
+the witness set, auxiliary data, datum and native script hashes must be the ones
+Haskell takes over the original bytes.
+
+Rows pycardano still gets wrong are listed below with the number of the fix
+that resolves them, from the ranked list in the vibe-node pycardano audit
+(2026-12-22, section 5). They are strict xfails: once a fix lands, the row
+passes, the xfail fails, and the row must be removed from the list.
+"""
+
+import json
+from hashlib import blake2b
+from pathlib import Path
+
+import pytest
+
+from pycardano import Transaction
+from pycardano.exception import DeserializeException
+from pycardano.plutus import datum_hash
+from pycardano.serialization import dumps
+
+VECTORS_FILE = (
+    Path(__file__).parent.parent
+    / "resources"
+    / "haskell"
+    / "ledger_oracle"
+    / "conway_tx_decode.json"
+)
+VECTORS = json.loads(VECTORS_FILE.read_text())["vectors"]
+
+# Audit fix numbers: 1 original bytes (MemoBytes), 2 fixed-size bytes, 3 governance
+# actions, 4 record arity, 5 bytes only where the CDDL says bytes, 6 integer
+# domains, 7 sets and maps, 8 value invariants, 9 addresses, 10 pool registration
+# and URL bounds.
+
+# Every row of the audit's fixes 1 to 13 and of the stage-4 review defects (1
+# repeated keys in Plutus data, metadata and redeemers; 2 repeated keys before
+# version 9; 3 the transaction array; 4 the redeemer index and tag; 5 the update
+# field in Conway; 6 Plutus data bounds; 7 metadata bounds) is resolved; none is
+# pending. A pending row maps its name to the fix it waits for.
+PENDING_VERDICT: dict = {}
+PENDING_TXID: dict = {}
+PENDING_REENCODE: dict = {}
+
+# Rows where pycardano disagrees with Haskell on purpose: none. (The repeated
+# redeemer key listed here before now keeps the last entry, as Haskell's
+# ``Map.fromList`` does, cardano-ledger-alonzo ``TxWits.hs:588-595``.)
+KNOWN_DIVERGENCE: set = set()
+
+
+def _reason(pending) -> str:
+    return pending if isinstance(pending, str) else f"audit fix #{pending}"
+
+
+def _params(pending, rows=None):
+    out = []
+    for v in VECTORS if rows is None else rows:
+        marks = []
+        if v["name"] in pending:
+            marks.append(
+                pytest.mark.xfail(strict=True, reason=_reason(pending[v["name"]]))
+            )
+        if v["name"] in KNOWN_DIVERGENCE:
+            marks.append(
+                pytest.mark.xfail(strict=True, reason="repeated map keys stay refused")
+            )
+        out.append(pytest.param(v, id=v["name"], marks=marks))
+    return out
+
+
+def _decode(v):
+    # Vectors without a version were decoded by Haskell at protocol version 10.
+    return Transaction.from_cbor(
+        bytes.fromhex(v["cbor"]), protocol_version=v.get("protocol_version", 10)
+    )
+
+
+def test_pending_rows_exist():
+    names = {v["name"] for v in VECTORS}
+    assert set(PENDING_VERDICT) <= names
+    assert set(PENDING_TXID) <= names
+    assert set(PENDING_REENCODE) <= names
+    assert KNOWN_DIVERGENCE <= names
+
+
+@pytest.mark.parametrize("vector", _params(PENDING_VERDICT))
+def test_decode_verdict_matches_haskell(vector):
+    if vector["haskell_ok"]:
+        _decode(vector)
+    else:
+        with pytest.raises(Exception):
+            _decode(vector)
+
+
+ACCEPTED = [
+    v
+    for v in VECTORS
+    if v["haskell_ok"]
+    and v["name"] not in PENDING_VERDICT
+    and v["name"] not in KNOWN_DIVERGENCE
+]
+
+
+@pytest.mark.parametrize("vector", _params(PENDING_TXID, ACCEPTED))
+def test_tx_id_matches_haskell(vector):
+    assert str(_decode(vector).id) == vector["haskell_txid"]
+
+
+@pytest.mark.parametrize("vector", _params(PENDING_REENCODE, ACCEPTED))
+def test_accepted_tx_reencodes_byte_for_byte(vector):
+    # Every part of a decoded transaction keeps its original bytes, so encoding it
+    # again gives back the input exactly.
+    raw = bytes.fromhex(vector["cbor"])
+    tx = _decode(vector)
+    if "haskell_reencode" in vector:
+        # A transaction is not memoized in Haskell either: it encodes as a definite
+        # array of its (memoized) parts, with the is-valid flag even when it was sent
+        # without (``AlonzoTx``, cardano-ledger-alonzo ``Tx.hs:540-564``).
+        raw = bytes.fromhex(vector["haskell_reencode"])
+    assert tx.to_cbor() == raw
+    body = tx.transaction_body
+    assert body.original_cbor is not None
+    assert body.to_cbor() == body.original_cbor
+
+
+WITH_PARTS = [v for v in ACCEPTED if "haskell_witnesses_hash" in v]
+
+
+@pytest.mark.parametrize("vector", _params({}, WITH_PARTS))
+def test_witness_set_hash_matches_haskell(vector):
+    wits = _decode(vector).transaction_witness_set
+    assert blake2b(wits.to_cbor(), digest_size=32).hexdigest() == (
+        vector["haskell_witnesses_hash"]
+    )
+
+
+@pytest.mark.parametrize(
+    "vector", _params({}, [v for v in WITH_PARTS if "haskell_auxdata_hash" in v])
+)
+def test_auxiliary_data_hash_matches_haskell(vector):
+    aux = _decode(vector).auxiliary_data
+    assert str(aux.hash()) == vector["haskell_auxdata_hash"]
+
+
+@pytest.mark.parametrize(
+    "vector", _params({}, [v for v in WITH_PARTS if "datum_hashes" in v])
+)
+def test_datum_hashes_over_original_bytes(vector):
+    wits = _decode(vector).transaction_witness_set
+    # Duplicated datums collapse into one, as in Haskell's ``TxDats`` map.
+    expected = list(dict.fromkeys(vector["datum_hashes"]))
+    assert [str(datum_hash(d)) for d in wits.plutus_data] == expected
+    # The datums enter the script integrity hash as their original bytes.
+    assert dumps(wits.plutus_data) == bytes.fromhex(vector["datums_cbor"])
+
+
+@pytest.mark.parametrize(
+    "vector", _params({}, [v for v in WITH_PARTS if "native_script_hashes" in v])
+)
+def test_native_script_hashes_over_original_bytes(vector):
+    wits = _decode(vector).transaction_witness_set
+    expected = list(dict.fromkeys(vector["native_script_hashes"]))
+    assert [str(s.hash()) for s in wits.native_scripts] == expected
+
+
+@pytest.mark.parametrize(
+    "vector", _params({}, [v for v in WITH_PARTS if "redeemers_cbor" in v])
+)
+def test_redeemers_keep_original_bytes(vector):
+    wits = _decode(vector).transaction_witness_set
+    assert dumps(wits.redeemer) == bytes.fromhex(vector["redeemers_cbor"])
+
+
+def _vector(name):
+    (v,) = [v for v in VECTORS if v["name"] == name]
+    return v
+
+
+def test_three_element_transaction_is_valid_and_keeps_its_aux_data():
+    # [body, wits, aux]: the third element is not a bool, so it is the auxiliary
+    # data and the transaction is valid (cardano-ledger-alonzo ``Tx.hs:588-604``).
+    v = _vector("s4 tx 3 elements with aux data")
+    tx = _decode(v)
+    assert tx.valid is True
+    assert tx.auxiliary_data is not None
+    assert tx.auxiliary_data.original_cbor == bytes.fromhex("a10101")
+    assert str(tx.auxiliary_data.hash()) == v["haskell_auxdata_hash"]
+
+
+def test_shelley_transaction_has_no_flag():
+    # Shelley to Mary: [body, wits, aux], no flag (cardano-ledger-shelley
+    # ``Tx.hs:185-194``). It encodes back without one.
+    v = _vector("s4 shelley tx with metadata")
+    raw = bytes.fromhex(v["cbor"])
+    tx = _decode(v)
+    assert tx.valid is None
+    assert tx.auxiliary_data.original_cbor == bytes.fromhex("a10101")
+    assert tx.to_cbor() == raw
+    assert "haskell_reencode" not in v
+
+
+@pytest.mark.parametrize("version", [9, 10, 11])
+def test_bool_without_aux_data_is_refused(version):
+    # [body, wits, true]: a flag means a 4-element record, with the auxiliary data
+    # after it.
+    raw = bytes.fromhex(_vector("s4 tx 3 elements ending in true")["cbor"])
+    with pytest.raises(DeserializeException, match="AlonzoTx"):
+        Transaction.from_cbor(raw, protocol_version=version)

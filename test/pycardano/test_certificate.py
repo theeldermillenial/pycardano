@@ -120,7 +120,7 @@ def test_pool_registration(pool_params):
     assert (
         pool_registration_cbor_hex
         == "8a03581c31313131313131313131313131313131313131313131313131313131582031313131313131313131313131313131313131"
-        "313131313131313131313131311a05f5e1001a1443fd00d81e82011832581d31313131313131313131313131313131313131313131"
+        "313131313131313131313131311a05f5e1001a1443fd00d81e82011832581de1313131313131313131313131313131313131313131"
         "3131313131313181581c31313131313131313131313131313131313131313131313131313131838400190bb944c0a8000150000000"
         "000000000000000000000000018301190bb97272656c6179312e6578616d706c652e636f6d82027272656c6179312e6578616d706c"
         "652e636f6d82781968747470733a2f2f6d657461312e6578616d706c652e636f6d5820313131313131313131313131313131313131"
@@ -383,7 +383,7 @@ def test_drep_credential():
             [DRepKind.VERIFICATION_KEY_HASH.value],
             None,
             None,
-            IndexError,
+            DeserializeException,
             "missing_credential_verification_key_hash",
         ),
         # Error: valid kind but missing credential for SCRIPT_HASH
@@ -391,27 +391,28 @@ def test_drep_credential():
             [DRepKind.SCRIPT_HASH.value],
             None,
             None,
-            IndexError,
+            DeserializeException,
             "missing_credential_script_hash",
         ),
-        # Error: valid kind but extra credential for ALWAYS_ABSTAIN
+        # Error: an extra field after ALWAYS_ABSTAIN. Haskell rejects it ("Size
+        # mismatch when decoding Sum DRep"), so pycardano does too.
         (
             [DRepKind.ALWAYS_ABSTAIN.value, b"extra"],
-            DRepKind.ALWAYS_ABSTAIN,
             None,
             None,
+            DeserializeException,
             "abstain_with_extra",
         ),
-        # Error: valid kind but extra credential for ALWAYS_NO_CONFIDENCE
+        # Error: an extra field after ALWAYS_NO_CONFIDENCE
         (
             [DRepKind.ALWAYS_NO_CONFIDENCE.value, b"extra"],
-            DRepKind.ALWAYS_NO_CONFIDENCE,
             None,
             None,
+            DeserializeException,
             "no_confidence_with_extra",
         ),
         # Error: input is empty
-        ([], None, None, IndexError, "empty_input"),
+        ([], None, None, DeserializeException, "empty_input"),
         # Error: input is not a list or tuple
         ("notalist", None, None, DeserializeException, "input_not_list"),
     ],
@@ -652,3 +653,54 @@ def test_certificate_in_transaction():
     assert isinstance(after_serdes.certificates[1], ResignCommitteeColdCertificate)
     assert after_serdes.certificates[0] == auth_committee_hot_cert
     assert after_serdes.certificates[1] == resign_committee_cold_cert
+
+
+# --- record arity and certificate sets (vibe-node pycardano audit, fix #4) ---------
+
+
+def _cred_cbor(extra: bytes = b"") -> bytes:
+    n = 2 + (1 if extra else 0)
+    return bytes([0x80 + n, 0x00, 0x58, 0x1C]) + b"\xab" * 28 + extra
+
+
+def test_stake_credential_exact_size():
+    assert StakeCredential.from_cbor(_cred_cbor()).credential.payload == b"\xab" * 28
+    with pytest.raises(DeserializeException, match="Size mismatch"):
+        StakeCredential.from_cbor(_cred_cbor(b"\x00"))
+    with pytest.raises(DeserializeException, match="Size mismatch"):
+        StakeCredential.from_cbor(bytes([0x81, 0x00]))
+
+
+def test_stake_credential_tag_is_not_a_bool():
+    # CBOR `true` is not the integer 1.
+    with pytest.raises(DeserializeException):
+        StakeCredential.from_primitive([True, b"\xab" * 28])
+
+
+def test_certificates_in_a_tagged_set_are_decoded():
+    # Certificates sit in a #6.258 set in Conway. Their element type is a Union,
+    # which the set decoder used to leave as raw primitives.
+    from pycardano import Transaction
+    from pycardano.certificate import RegDRepCert, StakeRegistration
+
+    cred = b"\x82\x00\x58\x1c" + b"\xab" * 28
+    reg = b"\x82\x00" + cred
+    reg_drep = b"\x84\x10" + cred + b"\x1a\x1d\xcd\x65\x00\xf6"
+    body = (
+        b"\xa4"
+        + b"\x00\xd9\x01\x02\x81\x82\x58\x20"
+        + bytes(range(32))
+        + b"\x00"
+        + b"\x01\x81\x82\x58\x1d\x61"
+        + b"\xab" * 28
+        + b"\x1a\x00\x1e\x84\x80"
+        + b"\x02\x1a\x00\x03\x0d\x40"
+        + b"\x04\xd9\x01\x02\x82"
+        + reg
+        + reg_drep
+    )
+    tx = Transaction.from_cbor(b"\x84" + body + b"\xa0\xf5\xf6")
+    certs = list(tx.transaction_body.certificates)
+    assert isinstance(certs[0], StakeRegistration)
+    assert isinstance(certs[1], RegDRepCert)
+    assert certs[1].coin == 500_000_000

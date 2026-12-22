@@ -3,8 +3,23 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum, unique
 from fractions import Fraction
-from typing import Dict, Optional, Tuple, Type, Union
+from typing import Any, Callable, Dict, List, Optional, Type, Union
 
+from pycardano._strict import (
+    check_arity,
+    check_tag,
+    decoding_cbor,
+    int64,
+    non_negative_interval,
+    reward_account,
+    unit_interval,
+    word8,
+    word16,
+    word32,
+    word64,
+    word_hook,
+)
+from pycardano.cbor import FrozenDict
 from pycardano.certificate import Anchor, GovernanceCredential, GovernanceKeyType
 from pycardano.crypto.bech32 import bech32_decode, convertbits, encode
 from pycardano.exception import (
@@ -15,13 +30,19 @@ from pycardano.exception import (
 from pycardano.hash import PolicyHash, ScriptHash, TransactionId, VerificationKeyHash
 from pycardano.plutus import ExecutionUnits
 from pycardano.serialization import (
+    SET,
     ArrayCBORSerializable,
     CodedSerializable,
     DictCBORSerializable,
+    DuplicateKeyMap,
+    IndefiniteList,
     MapCBORSerializable,
     OrderedSet,
     Primitive,
+    _lazy_field_handler,
     limit_primitive_type,
+    resolve_duplicate_keys,
+    set_field_hook,
 )
 
 __all__ = [
@@ -29,11 +50,13 @@ __all__ = [
     "CommitteeHotCredential",
     "CommitteeColdCredentialEpochMap",
     "ParameterChangeAction",
+    "ProtocolVersion",
     "HardForkInitiationAction",
     "TreasuryWithdrawalsAction",
     "NoConfidence",
     "UpdateCommittee",
     "NewConstitution",
+    "Constitution",
     "InfoAction",
     "GovActionId",
     "VotingProcedure",
@@ -96,10 +119,39 @@ class GovActionId(ArrayCBORSerializable):
     def from_primitive(
         cls: Type[GovActionId], values: Union[list, tuple]
     ) -> GovActionId:
-        return cls(transaction_id=TransactionId(values[0]), gov_action_index=values[1])
+        check_arity("GovActionId", values, 2)
+        return cls(
+            transaction_id=TransactionId.from_primitive(values[0]),
+            # GovActionIx is a Word16 ("expected word16").
+            gov_action_index=word16(values[1], "GovActionIx"),
+        )
 
     def __hash__(self):
         return hash((self.transaction_id, self.gov_action_index))
+
+    # ``GovActionId`` derives Ord on (transaction id, index).
+    def _haskell_ord_key(self):
+        return (self.transaction_id.payload, self.gov_action_index)
+
+    def __lt__(self, other):
+        if not isinstance(other, GovActionId):
+            return NotImplemented
+        return self._haskell_ord_key() < other._haskell_ord_key()
+
+    def __le__(self, other):
+        if not isinstance(other, GovActionId):
+            return NotImplemented
+        return self._haskell_ord_key() <= other._haskell_ord_key()
+
+    def __gt__(self, other):
+        if not isinstance(other, GovActionId):
+            return NotImplemented
+        return self._haskell_ord_key() > other._haskell_ord_key()
+
+    def __ge__(self, other):
+        if not isinstance(other, GovActionId):
+            return NotImplemented
+        return self._haskell_ord_key() >= other._haskell_ord_key()
 
     def __repr__(self):
         return f"{self.encode()}"
@@ -174,14 +226,43 @@ class GovActionId(ArrayCBORSerializable):
         return cls(transaction_id=tx_id, gov_action_index=index)
 
 
+def _optional_hook(check: Callable[[Any, str], Any], what: str, key: int):
+    def hook(value: Any) -> Any:
+        return check(value, what)
+
+    return field(
+        default=None, metadata={"key": key, "optional": True, "object_hook": hook}
+    )
+
+
+def _ratio(check: Callable[[Any, str], Any], what: str) -> Callable[[Any], Any]:
+    """A field hook for a ``BoundedRatio``: the tag-30 rational, in bounds."""
+
+    def hook(value: Any) -> Any:
+        check(value, what)
+        if not isinstance(value, Fraction):
+            raise DeserializeException(
+                f"{what}: expected a rational (tag 30), got {type(value).__name__}"
+            )
+        return value
+
+    return hook
+
+
 @dataclass(repr=False)
 class ExUnitPrices(ArrayCBORSerializable):
     """Represents execution unit prices for memory and CPU steps."""
 
-    mem_price: Fraction
+    # ``Prices`` (cardano-ledger-core ``Plutus/ExUnits.hs:235-243``): two
+    # ``NonNegativeInterval``s.
+    mem_price: Fraction = field(
+        metadata={"object_hook": _ratio(non_negative_interval, "Prices mem")}
+    )
     """Memory price as a nonnegative interval (numerator, denominator)"""
 
-    step_price: Fraction
+    step_price: Fraction = field(
+        metadata={"object_hook": _ratio(non_negative_interval, "Prices steps")}
+    )
     """Step price as a nonnegative interval (numerator, denominator)"""
 
 
@@ -189,34 +270,54 @@ class ExUnitPrices(ArrayCBORSerializable):
 class DRepVotingThresholds(ArrayCBORSerializable):
     """Represents DRep voting thresholds as an array of unit intervals."""
 
-    motion_no_confidence: Fraction
+    motion_no_confidence: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "motion_no_confidence")}
+    )
     """Threshold for no confidence motions"""
 
-    committee_normal: Fraction
+    committee_normal: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "committee_normal")}
+    )
     """Threshold for normal committee updates"""
 
-    committee_no_confidence: Fraction
+    committee_no_confidence: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "committee_no_confidence")}
+    )
     """Threshold for committee updates during no confidence"""
 
-    update_constitution: Fraction
+    update_constitution: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "update_constitution")}
+    )
     """Threshold for constitution updates"""
 
-    hard_fork_initiation: Fraction
+    hard_fork_initiation: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "hard_fork_initiation")}
+    )
     """Threshold for hard fork initiation"""
 
-    pp_network_group: Fraction
+    pp_network_group: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "pp_network_group")}
+    )
     """Threshold for network group protocol parameter updates"""
 
-    pp_economic_group: Fraction
+    pp_economic_group: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "pp_economic_group")}
+    )
     """Threshold for economic group protocol parameter updates"""
 
-    pp_technical_group: Fraction
+    pp_technical_group: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "pp_technical_group")}
+    )
     """Threshold for technical group protocol parameter updates"""
 
-    pp_governance_group: Fraction
+    pp_governance_group: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "pp_governance_group")}
+    )
     """Threshold for governance group protocol parameter updates"""
 
-    treasury_withdrawal: Fraction
+    treasury_withdrawal: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "treasury_withdrawal")}
+    )
     """Threshold for treasury withdrawals"""
 
 
@@ -224,98 +325,146 @@ class DRepVotingThresholds(ArrayCBORSerializable):
 class PoolVotingThresholds(ArrayCBORSerializable):
     """Represents pool voting thresholds as an array of unit intervals."""
 
-    motion_no_confidence: Fraction
+    motion_no_confidence: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "motion_no_confidence")}
+    )
     """Threshold for no confidence motions"""
 
-    committee_normal: Fraction
+    committee_normal: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "committee_normal")}
+    )
     """Threshold for normal committee updates"""
 
-    committee_no_confidence: Fraction
+    committee_no_confidence: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "committee_no_confidence")}
+    )
     """Threshold for committee updates during no confidence"""
 
-    hard_fork_initiation: Fraction
+    hard_fork_initiation: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "hard_fork_initiation")}
+    )
     """Threshold for hard fork initiation"""
 
-    ppec_voting_threshold: Fraction
+    ppec_voting_threshold: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "ppec_voting_threshold")}
+    )
     """Threshold for protocol parameter and economic group voting"""
+
+
+_COST_MODEL_VALUES = _lazy_field_handler(List[int])
+
+
+def _decode_cost_models(value: Any) -> Any:
+    """``CostModels`` in a parameter update (cardano-ledger-core
+    ``Plutus/CostModels.hs:374-389``): from version 9 ``decodeCostModelsLenientLazy``,
+    a map from a ``Word8`` language to a list of ``Int64``; unknown languages and any
+    number of parameters are kept (the rules check them later). It is a ``Map``
+    (``decodeMap``), so a repeated language is refused from version 9."""
+    if type(value) is DuplicateKeyMap:
+        value = resolve_duplicate_keys(value, "CostModels")
+    if not isinstance(value, (dict, FrozenDict)):
+        raise DeserializeException(
+            f"CostModels: expected a map, got {type(value).__name__}"
+        )
+    out: Dict[int, List[int]] = {}
+    for language, params in value.items():
+        word8(language, "CostModels language")
+        if not isinstance(params, (list, tuple, IndefiniteList)):
+            raise DeserializeException(
+                f"CostModels: expected a list of parameters, got {type(params).__name__}"
+            )
+        for param in params:
+            int64(param, "CostModel parameter")
+        out[language] = _COST_MODEL_VALUES(params)
+    return out
 
 
 @dataclass(repr=False)
 class ProtocolParamUpdate(MapCBORSerializable):
-    """Represents a protocol parameter update."""
+    """Represents a protocol parameter update (``PParamsUpdate``).
 
-    min_fee_a: Optional[int] = field(
-        default=None, metadata={"key": 0, "optional": True}
-    )
+    On the CBOR decode path each field has the domain of its Haskell type
+    (``ConwayPParams StrictMaybe``, cardano-ledger-conway ``PParams.hs:644-707``):
+    ``Word16``, ``Word32`` (``EpochInterval`` included), ``Word64`` (``Coin`` and
+    ``CoinPerByte``), ``UnitInterval`` and ``NonNegativeInterval``. Unknown keys are
+    refused, as ``invalidField`` refuses them (cardano-ledger-core
+    ``Core/PParams.hs:264-289``)."""
+
+    min_fee_a: Optional[int] = _optional_hook(word64, "min_fee_a", 0)
     """The 'a' parameter to calculate the minimum fee"""
 
-    min_fee_b: Optional[int] = field(
-        default=None, metadata={"key": 1, "optional": True}
-    )
+    min_fee_b: Optional[int] = _optional_hook(word64, "min_fee_b", 1)
     """The 'b' parameter to calculate the minimum fee"""
 
-    max_block_body_size: Optional[int] = field(
-        default=None, metadata={"key": 2, "optional": True}
+    max_block_body_size: Optional[int] = _optional_hook(
+        word32, "max_block_body_size", 2
     )
     """Maximum block body size"""
 
-    max_transaction_size: Optional[int] = field(
-        default=None, metadata={"key": 3, "optional": True}
+    max_transaction_size: Optional[int] = _optional_hook(
+        word32, "max_transaction_size", 3
     )
     """Maximum transaction size"""
 
-    max_block_header_size: Optional[int] = field(
-        default=None, metadata={"key": 4, "optional": True}
+    max_block_header_size: Optional[int] = _optional_hook(
+        word16, "max_block_header_size", 4
     )
     """Maximum block header size"""
 
-    key_deposit: Optional[int] = field(
-        default=None, metadata={"key": 5, "optional": True}
-    )
+    key_deposit: Optional[int] = _optional_hook(word64, "key_deposit", 5)
     """The deposit required for registering a stake key"""
 
-    pool_deposit: Optional[int] = field(
-        default=None, metadata={"key": 6, "optional": True}
-    )
+    pool_deposit: Optional[int] = _optional_hook(word64, "pool_deposit", 6)
     """The deposit required for registering a stake pool"""
 
-    maximum_epoch: Optional[int] = field(
-        default=None, metadata={"key": 7, "optional": True}
-    )
+    maximum_epoch: Optional[int] = _optional_hook(word32, "maximum_epoch", 7)
     """Maximum epoch interval (uint32)"""
 
-    n_opt: Optional[int] = field(default=None, metadata={"key": 8, "optional": True})
+    n_opt: Optional[int] = _optional_hook(word16, "n_opt", 8)
     """Desired number of stake pools"""
 
     pool_pledge_influence: Optional[Fraction] = field(
-        default=None, metadata={"key": 9, "optional": True}
+        default=None,
+        metadata={
+            "key": 9,
+            "optional": True,
+            "object_hook": _ratio(non_negative_interval, "pool_pledge_influence"),
+        },
     )
     """Pool pledge influence as a nonnegative interval (numerator, denominator)"""
 
     expansion_rate: Optional[Fraction] = field(
-        default=None, metadata={"key": 10, "optional": True}
+        default=None,
+        metadata={
+            "key": 10,
+            "optional": True,
+            "object_hook": _ratio(unit_interval, "expansion_rate"),
+        },
     )
     """Monetary expansion rate as a unit interval (numerator, denominator)"""
 
     treasury_growth_rate: Optional[Fraction] = field(
-        default=None, metadata={"key": 11, "optional": True}
+        default=None,
+        metadata={
+            "key": 11,
+            "optional": True,
+            "object_hook": _ratio(unit_interval, "treasury_growth_rate"),
+        },
     )
     """Treasury growth rate as a unit interval (numerator, denominator)"""
 
-    min_pool_cost: Optional[int] = field(
-        default=None, metadata={"key": 16, "optional": True}
-    )
+    min_pool_cost: Optional[int] = _optional_hook(word64, "min_pool_cost", 16)
     """Minimum pool cost"""
 
-    ada_per_utxo_byte: Optional[int] = field(
-        default=None, metadata={"key": 17, "optional": True}
-    )
+    ada_per_utxo_byte: Optional[int] = _optional_hook(word64, "ada_per_utxo_byte", 17)
     """Ada per UTxO byte"""
 
-    cost_models: Optional[Dict] = field(
-        default=None, metadata={"key": 18, "optional": True}
+    cost_models: Optional[Dict[int, List[int]]] = field(
+        default=None,
+        metadata={"key": 18, "optional": True, "object_hook": _decode_cost_models},
     )
-    """Cost models for script languages"""
+    """Cost models for script languages: language (0 = PlutusV1, 1 = PlutusV2,
+    2 = PlutusV3, ...) to its list of parameters."""
 
     execution_costs: Optional[ExUnitPrices] = field(
         default=None, metadata={"key": 19, "optional": True}
@@ -332,18 +481,16 @@ class ProtocolParamUpdate(MapCBORSerializable):
     )
     """Maximum execution units per block"""
 
-    max_value_size: Optional[int] = field(
-        default=None, metadata={"key": 22, "optional": True}
-    )
+    max_value_size: Optional[int] = _optional_hook(word32, "max_value_size", 22)
     """Maximum value size"""
 
-    collateral_percentage: Optional[int] = field(
-        default=None, metadata={"key": 23, "optional": True}
+    collateral_percentage: Optional[int] = _optional_hook(
+        word16, "collateral_percentage", 23
     )
     """Collateral percentage"""
 
-    max_collateral_inputs: Optional[int] = field(
-        default=None, metadata={"key": 24, "optional": True}
+    max_collateral_inputs: Optional[int] = _optional_hook(
+        word16, "max_collateral_inputs", 24
     )
     """Maximum number of collateral inputs"""
 
@@ -357,38 +504,39 @@ class ProtocolParamUpdate(MapCBORSerializable):
     )
     """DRep voting thresholds"""
 
-    min_committee_size: Optional[int] = field(
-        default=None, metadata={"key": 27, "optional": True}
-    )
+    min_committee_size: Optional[int] = _optional_hook(word16, "min_committee_size", 27)
     """Minimum committee size"""
 
-    committee_term_limit: Optional[int] = field(
-        default=None, metadata={"key": 28, "optional": True}
+    committee_term_limit: Optional[int] = _optional_hook(
+        word32, "committee_term_limit", 28
     )
     """Committee term limit in epochs (uint32)"""
 
-    governance_action_validity_period: Optional[int] = field(
-        default=None, metadata={"key": 29, "optional": True}
+    governance_action_validity_period: Optional[int] = _optional_hook(
+        word32, "governance_action_validity_period", 29
     )
     """Governance action validity period in epochs (uint32)"""
 
-    governance_action_deposit: Optional[int] = field(
-        default=None, metadata={"key": 30, "optional": True}
+    governance_action_deposit: Optional[int] = _optional_hook(
+        word64, "governance_action_deposit", 30
     )
     """Deposit required for governance actions"""
 
-    drep_deposit: Optional[int] = field(
-        default=None, metadata={"key": 31, "optional": True}
-    )
+    drep_deposit: Optional[int] = _optional_hook(word64, "drep_deposit", 31)
     """Deposit required for DRep registration"""
 
-    drep_inactivity_period: Optional[int] = field(
-        default=None, metadata={"key": 32, "optional": True}
+    drep_inactivity_period: Optional[int] = _optional_hook(
+        word32, "drep_inactivity_period", 32
     )
     """DRep inactivity period in epochs (uint32)"""
 
     min_fee_ref_script_cost: Optional[Fraction] = field(
-        default=None, metadata={"key": 33, "optional": True}
+        default=None,
+        metadata={
+            "key": 33,
+            "optional": True,
+            "object_hook": _ratio(non_negative_interval, "min_fee_ref_script_cost"),
+        },
     )
     """Minimum fee for reference scripts as a nonnegative interval (numerator, denominator)"""
 
@@ -408,6 +556,70 @@ class ParameterChangeAction(CodedSerializable):
     """Optional policy hash associated with this parameter change"""
 
 
+# The highest major version a hard fork proposal may name: ``decodeProtVer``
+# (cardano-ledger-core ``BaseTypes.hs:250-262``) allows up to ``succVersion
+# (ProtVerHigh era)``, and ``ProtVerHigh ConwayEra = 11`` (cardano-ledger-core
+# ``Internal/Definition/Era.hs:133``). Whether the version can follow the current one
+# (``pvCanFollow``) is a ledger rule, not a decoding check.
+MAX_HARD_FORK_MAJOR_VERSION = 12
+
+
+@dataclass(repr=False, eq=False)
+class ProtocolVersion(ArrayCBORSerializable):
+    """A protocol version ``[major, minor]`` (``ProtVer``, cardano-ledger-core
+    ``BaseTypes.hs:212-245``): ``major`` is a ``Version`` (a ``Word32`` in
+    ``[0, 13]``) and ``minor`` a ``Word32``.
+
+    It compares equal to the tuple ``(major, minor)`` and unpacks like one.
+    """
+
+    major: int = field(metadata={"object_hook": word_hook(word32, "ProtVer major")})
+    minor: int = field(metadata={"object_hook": word_hook(word32, "ProtVer minor")})
+
+    def __post_init__(self):
+        for name, value in (("major", self.major), ("minor", self.minor)):
+            if (
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or not 0 <= value <= 0xFFFFFFFF
+            ):
+                raise ValueError(
+                    f"Protocol version {name} must be an integer in [0, 2^32 - 1]"
+                )
+
+    def __iter__(self):
+        return iter((self.major, self.minor))
+
+    def __len__(self):
+        return 2
+
+    def __getitem__(self, index):
+        return (self.major, self.minor)[index]
+
+    def __eq__(self, other):
+        if isinstance(other, ProtocolVersion):
+            return (self.major, self.minor) == (other.major, other.minor)
+        if isinstance(other, (tuple, list)):
+            return (self.major, self.minor) == tuple(other)
+        return NotImplemented
+
+    def __hash__(self):
+        return hash((self.major, self.minor))
+
+    def __repr__(self):
+        return f"ProtocolVersion({self.major}, {self.minor})"
+
+
+def _decode_hard_fork_version(value: Any) -> ProtocolVersion:
+    version = ProtocolVersion.from_primitive(value)
+    if version.major > MAX_HARD_FORK_MAJOR_VERSION:
+        raise DeserializeException(
+            f"Protocol version {version.major} exceeds the maximum expected version "
+            f"of {MAX_HARD_FORK_MAJOR_VERSION}"
+        )
+    return version
+
+
 @dataclass(repr=False)
 class HardForkInitiationAction(CodedSerializable):
     """Represents a governance action to initiate a hard fork."""
@@ -416,13 +628,20 @@ class HardForkInitiationAction(CodedSerializable):
     gov_action_id: Optional[GovActionId]
     """Optional reference to a previous governance action"""
 
-    protocol_version: Fraction
-    """The target protocol version as (major, minor) version numbers"""
+    protocol_version: ProtocolVersion = field(
+        metadata={"object_hook": _decode_hard_fork_version}
+    )
+    """The target protocol version ``(major, minor)``. A tuple is accepted and
+    converted."""
 
     def __post_init__(self):
-        major, minor = self.protocol_version
-        if not 1 <= major <= 10:
-            raise ValueError("Major protocol version must be between 1 and 10")
+        if not isinstance(self.protocol_version, ProtocolVersion):
+            major, minor = self.protocol_version
+            self.protocol_version = ProtocolVersion(major, minor)
+        if self.protocol_version.major > MAX_HARD_FORK_MAJOR_VERSION:
+            raise ValueError(
+                f"Major protocol version must be at most {MAX_HARD_FORK_MAJOR_VERSION}"
+            )
 
 
 class TreasuryWithdrawal(DictCBORSerializable):
@@ -433,12 +652,23 @@ class TreasuryWithdrawal(DictCBORSerializable):
     VALUE_TYPE = int
 
 
+def _decode_treasury_withdrawals(value: Any) -> TreasuryWithdrawal:
+    # ``Map AccountAddress Coin``: strict account addresses and ``Word64`` amounts.
+    withdrawals = TreasuryWithdrawal.from_primitive(value)
+    for account, amount in withdrawals.items():
+        reward_account(account, "TreasuryWithdrawals account")
+        word64(amount, "TreasuryWithdrawals amount")
+    return withdrawals
+
+
 @dataclass(repr=False)
 class TreasuryWithdrawalsAction(CodedSerializable):
     """Represents a governance action to withdraw funds from the treasury."""
 
     _CODE: int = field(init=False, default=2)
-    withdrawals: TreasuryWithdrawal
+    withdrawals: TreasuryWithdrawal = field(
+        metadata={"object_hook": _decode_treasury_withdrawals}
+    )
     """The withdrawal amounts and their destinations"""
 
     policy_hash: Optional[PolicyHash]
@@ -461,22 +691,84 @@ class CommitteeColdCredentialEpochMap(DictCBORSerializable):
     VALUE_TYPE = int
 
 
+def _decode_committee_expiration(value: Any) -> CommitteeColdCredentialEpochMap:
+    # ``Map (Credential ColdCommitteeRole) EpochNo``: ``EpochNo`` is a ``Word64``.
+    expiration = CommitteeColdCredentialEpochMap.from_primitive(value)
+    for epoch in expiration.values():
+        word64(epoch, "Committee expiration EpochNo")
+    return expiration
+
+
+_ColdCredentials = OrderedSet[CommitteeColdCredential]
+
+
 @dataclass(repr=False)
 class UpdateCommittee(CodedSerializable):
-    """Represents a governance action to update the constitutional committee."""
+    """Represents a governance action to update the constitutional committee.
+
+    Decoded as Haskell's ``UpdateCommittee`` (cardano-ledger-conway
+    ``Governance/Procedures.hs:935-955``): the members to remove are a ``Set``
+    (``decodeSet``), the members to add a map to their expiry epoch and the quorum a
+    ``UnitInterval``.
+    """
 
     _CODE: int = field(init=False, default=4)
     gov_action_id: Optional[GovActionId]
     """Optional reference to a previous governance action"""
 
-    committee_cold_credentials: OrderedSet[CommitteeColdCredential]
+    committee_cold_credentials: OrderedSet[CommitteeColdCredential] = field(
+        metadata={
+            "object_hook": set_field_hook(
+                "UpdateCommittee: members to remove", _ColdCredentials, SET
+            )
+        }
+    )
     """Set of cold credentials for committee members"""
 
-    committee_expiration: CommitteeColdCredentialEpochMap
+    committee_expiration: CommitteeColdCredentialEpochMap = field(
+        metadata={"object_hook": _decode_committee_expiration}
+    )
     """Mapping of committee members to their expiration epochs"""
 
-    quorum: Fraction  # unit_interval
+    quorum: Fraction = field(
+        metadata={"object_hook": _ratio(unit_interval, "UpdateCommittee quorum")}
+    )  # unit_interval
     """The quorum threshold as a unit interval (numerator, denominator)"""
+
+
+@dataclass(repr=False, eq=False)
+class Constitution(ArrayCBORSerializable):
+    """A constitution: an anchor and an optional guardrails script hash
+    (``Constitution``, cardano-ledger-conway ``Governance/Procedures.hs:883-929``,
+    decoded as ``RecD Constitution <! From <! D (decodeNullStrictMaybe decCBOR)``).
+
+    It compares equal to the tuple ``(anchor, script_hash)`` and unpacks like one.
+    """
+
+    anchor: Anchor
+    """The constitution's anchor"""
+
+    script_hash: Optional[ScriptHash] = None
+    """The guardrails script hash, if any"""
+
+    def __iter__(self):
+        return iter((self.anchor, self.script_hash))
+
+    def __len__(self):
+        return 2
+
+    def __getitem__(self, index):
+        return (self.anchor, self.script_hash)[index]
+
+    def __eq__(self, other):
+        if isinstance(other, Constitution):
+            return (self.anchor, self.script_hash) == (other.anchor, other.script_hash)
+        if isinstance(other, (tuple, list)):
+            return (self.anchor, self.script_hash) == tuple(other)
+        return NotImplemented
+
+    def __hash__(self):
+        return hash((self.anchor.url, self.anchor.data_hash, self.script_hash))
 
 
 @dataclass(repr=False)
@@ -487,8 +779,14 @@ class NewConstitution(CodedSerializable):
     gov_action_id: Optional[GovActionId]
     """Optional reference to a previous governance action"""
 
-    constitution: Tuple[Anchor, Optional[ScriptHash]]
-    """The constitution data as (anchor, optional script hash)"""
+    constitution: Constitution
+    """The new constitution. A tuple ``(anchor, script_hash)`` is accepted and
+    converted."""
+
+    def __post_init__(self):
+        if not isinstance(self.constitution, Constitution):
+            anchor, script_hash = self.constitution
+            self.constitution = Constitution(anchor, script_hash)
 
 
 @dataclass(repr=False)
@@ -516,8 +814,9 @@ class VotingProcedure(ArrayCBORSerializable):
     def from_primitive(
         cls: Type[VotingProcedure], values: Union[list, tuple]
     ) -> VotingProcedure:
+        check_arity("VotingProcedure", values, 2)
         return cls(
-            vote=Vote(values[0]),
+            vote=Vote(check_tag("Vote", values[0])),
             anchor=Anchor.from_primitive(values[1]) if values[1] is not None else None,
         )
 
@@ -573,12 +872,16 @@ class Voter(ArrayCBORSerializable):
     @classmethod
     @limit_primitive_type(list, tuple)
     def from_primitive(cls: Type[Voter], values: Union[list, tuple]) -> Voter:
-        code = values[0]
+        if not values:
+            raise DeserializeException("Size mismatch when decoding Voter: empty array")
+        code = check_tag("Voter", values[0])
         credential: Union[VerificationKeyHash, ScriptHash]
         if code in (0, 2, 4):
-            credential = VerificationKeyHash(values[1])
+            check_arity("Voter", values, 2)
+            credential = VerificationKeyHash.from_primitive(values[1])
         elif code in (1, 3):
-            credential = ScriptHash(values[1])
+            check_arity("Voter", values, 2)
+            credential = ScriptHash.from_primitive(values[1])
         else:
             raise DeserializeException(f"Invalid Voter type {code}")
 
@@ -594,6 +897,34 @@ class Voter(ArrayCBORSerializable):
 
     def __hash__(self):
         return hash((self._CODE, self.credential))
+
+    def _haskell_ord_key(self):
+        # ``data Voter = CommitteeVoter (Credential ..) | DRepVoter (Credential ..) |
+        # StakePoolVoter (KeyHash ..)`` deriving Ord (Conway Procedures.hs). Inside
+        # each constructor, a script credential sorts before a key credential.
+        group = {0: 0, 1: 0, 2: 1, 3: 1, 4: 2}[self._CODE]
+        credential_rank = 0 if self._CODE in (1, 3) else 1
+        return (group, credential_rank, self.credential.payload)
+
+    def __lt__(self, other):
+        if not isinstance(other, Voter):
+            return NotImplemented
+        return self._haskell_ord_key() < other._haskell_ord_key()
+
+    def __le__(self, other):
+        if not isinstance(other, Voter):
+            return NotImplemented
+        return self._haskell_ord_key() <= other._haskell_ord_key()
+
+    def __gt__(self, other):
+        if not isinstance(other, Voter):
+            return NotImplemented
+        return self._haskell_ord_key() > other._haskell_ord_key()
+
+    def __ge__(self, other):
+        if not isinstance(other, Voter):
+            return NotImplemented
+        return self._haskell_ord_key() >= other._haskell_ord_key()
 
 
 class GovActionIdToVotingProcedure(DictCBORSerializable):
@@ -621,17 +952,56 @@ GovAction = Union[
 ]
 
 
+_GOV_ACTIONS: Dict[int, Type[CodedSerializable]] = {
+    0: ParameterChangeAction,
+    1: HardForkInitiationAction,
+    2: TreasuryWithdrawalsAction,
+    3: NoConfidence,
+    4: UpdateCommittee,
+    5: NewConstitution,
+    6: InfoAction,
+}
+_GOV_ACTION_PLAN = _lazy_field_handler(GovAction)  # type: ignore[arg-type]
+
+
+def _decode_gov_action(value: Any) -> Any:
+    """A governance action, chosen by its tag (``Summands "GovAction"``,
+    cardano-ledger-conway ``Governance/Procedures.hs:935-955``), so that the error of
+    the one matching action is the one reported."""
+    if not decoding_cbor():
+        return _GOV_ACTION_PLAN(value)
+    if not isinstance(value, (list, tuple, IndefiniteList)) or not value:
+        raise DeserializeException(f"GovAction: expected a tagged array, got {value!r}")
+    action = _GOV_ACTIONS.get(check_tag("GovAction", value[0]))
+    if action is None:
+        raise DeserializeException(f"GovAction: invalid tag {value[0]}")
+    return action.from_primitive(value)
+
+
+def _decode_proposal_reward_account(value: Any) -> bytes:
+    # ``pProcReturnAddr :: AccountAddress`` (``fromCborAccountAddress``).
+    reward_account(value, "ProposalProcedure return account")
+    if not isinstance(value, bytes):
+        raise DeserializeException(
+            f"ProposalProcedure return account: expected bytes, got "
+            f"{type(value).__name__}"
+        )
+    return value
+
+
 @dataclass(repr=False)
 class ProposalProcedure(ArrayCBORSerializable):
     """Represents a proposal procedure for governance actions."""
 
-    deposit: int
+    deposit: int = field(metadata={"object_hook": word_hook(word64, "Deposit")})
     """The deposit required to submit a proposal"""
 
-    reward_account: bytes
+    reward_account: bytes = field(
+        metadata={"object_hook": _decode_proposal_reward_account}
+    )
     """The reward account for the proposal"""
 
-    gov_action: GovAction
+    gov_action: GovAction = field(metadata={"object_hook": _decode_gov_action})
     """The governance actions to be proposed"""
 
     anchor: Anchor

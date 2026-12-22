@@ -88,8 +88,20 @@ sphinx-rtd-theme = ">=3.0.2"
 requires = ["poetry-core>=1.0.0"]
 build-backend = "poetry.core.masonry.api"
 
-[tool.uv]
-seed = true
+[tool.uv.sources]
+# uv takes cbor2 from the theeldermillenial/cbor2 fork (token reader, strict decode
+# options, decode hooks), from the prebuilt wheels of its 6.1.5.post5 release. The
+# index is explicit, so nothing else resolves from it and cbor2 never comes from
+# PyPI, whose upstream cbor2 releases of the same name lack those features. Poetry
+# reads only the ">=6" requirement above and installs stock cbor2 from PyPI; the
+# code falls back to pure-Python paths there.
+cbor2 = { index = "cbor2-fork" }
+
+[[tool.uv.index]]
+name = "cbor2-fork"
+url = "https://github.com/theeldermillenial/cbor2/releases/expanded_assets/6.1.5.post5"
+format = "flat"
+explicit = true
 
 
 [tool.pytest.ini_options]

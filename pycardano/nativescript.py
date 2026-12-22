@@ -31,8 +31,17 @@ __all__ = [
 
 @dataclass
 class NativeScript(ArrayCBORSerializable):
+    """A native script (``Timelock``, cardano-ledger-allegra ``Scripts.hs``).
+
+    A decoded native script keeps its original bytes (``Timelock`` is ``MemoBytes``,
+    ``Scripts.hs:267``), and its hash is taken over them (``hashScript``,
+    cardano-ledger-core ``Core.hs:615``).
+    """
+
     json_tag: ClassVar[str]
     json_field: ClassVar[str]
+
+    _MEMOIZE: ClassVar[bool] = True
 
     @classmethod
     @limit_primitive_type(list, tuple)
@@ -101,7 +110,9 @@ class NativeScript(ArrayCBORSerializable):
     def to_dict(self) -> JsonDict:
         """Export to standard native script dictionary (potentially to dump to a JSON file)."""
         script: JsonDict = {}
-        for value in self.__dict__.values():
+        for name, value in self.__dict__.items():
+            if name == "_cbor_memo":
+                continue
             script["type"] = self.json_tag
 
             if isinstance(value, list):

@@ -37,7 +37,11 @@ def pool_params():
         pledge=100_000_000,
         cost=340_000_000,
         margin=Fraction(1, 50),
-        reward_account=RewardAccountHash(b"1" * REWARD_ACCOUNT_HASH_SIZE),
+        # A reward account: header 0xe1 (mainnet, key credential) and a 28-byte
+        # hash. Haskell refuses any other header in a pool registration.
+        reward_account=RewardAccountHash(
+            b"\xe1" + b"1" * (REWARD_ACCOUNT_HASH_SIZE - 1)
+        ),
         pool_owners=[VerificationKeyHash(b"1" * VERIFICATION_KEY_HASH_SIZE)],
         relays=[
             SingleHostAddr(port=3001, ipv4="192.168.0.1", ipv6="::1"),

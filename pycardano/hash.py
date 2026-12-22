@@ -1,7 +1,10 @@
 """All type of hashes in Cardano ledger spec."""
 
+import sys
 from typing import Type, TypeVar, Union
 
+from pycardano._strict import InvalidByteSizeException, decoding_cbor
+from pycardano.exception import DeserializeException
 from pycardano.serialization import CBORSerializable, limit_primitive_type
 
 __all__ = [
@@ -58,21 +61,60 @@ class ConstrainedBytes(CBORSerializable):
 
     __slots__ = "_payload"
 
+    _payload: bytes
+
     MAX_SIZE = 32
     MIN_SIZE = 0
 
     def __init__(self, payload: bytes):
-        assert self.MIN_SIZE <= len(payload) <= self.MAX_SIZE, (
-            f"Invalid byte size: {len(payload)} for class {self.__class__}, "
-            f"expected size range: [{self.MIN_SIZE}, {self.MAX_SIZE}]"
-        )
-        self._payload = payload
+        # A real check, not an ``assert``: ``python -O`` strips asserts, and a hash of
+        # the wrong size must be refused in every build (Haskell ``decodeHash``:
+        # "Number of bytes mismatch").
+        if not self.MIN_SIZE <= len(payload) <= self.MAX_SIZE:
+            raise InvalidByteSizeException(
+                f"Invalid byte size: {len(payload)} for class {self.__class__}, "
+                f"expected size range: [{self.MIN_SIZE}, {self.MAX_SIZE}]"
+            )
+        object.__setattr__(self, "_payload", payload)
+
+    def __setattr__(self, name, value):
+        # Hashes are values: immutable, as Haskell's are, so they are safe as dict
+        # keys and set members.
+        raise AttributeError(f"{self.__class__.__name__} is immutable")
+
+    def __delattr__(self, name):
+        raise AttributeError(f"{self.__class__.__name__} is immutable")
+
+    def __reduce__(self):
+        return (self.__class__, (self._payload,))
 
     def __bytes__(self):
         return self.payload
 
     def __hash__(self):
         return hash(self.payload)
+
+    # Haskell orders hashes by their bytes (``Ord`` of the underlying
+    # ``ShortByteString``), which is Python's ``bytes`` order.
+    def __lt__(self, other):
+        if not isinstance(other, ConstrainedBytes):
+            return NotImplemented
+        return self.payload < other.payload
+
+    def __le__(self, other):
+        if not isinstance(other, ConstrainedBytes):
+            return NotImplemented
+        return self.payload <= other.payload
+
+    def __gt__(self, other):
+        if not isinstance(other, ConstrainedBytes):
+            return NotImplemented
+        return self.payload > other.payload
+
+    def __ge__(self, other):
+        if not isinstance(other, ConstrainedBytes):
+            return NotImplemented
+        return self.payload >= other.payload
 
     @property
     def payload(self) -> bytes:
@@ -85,6 +127,12 @@ class ConstrainedBytes(CBORSerializable):
     @limit_primitive_type(bytes, str)
     def from_primitive(cls: Type[T], value: Union[bytes, str]) -> T:
         if isinstance(value, str):
+            # A hex string is a Python convenience. In CBOR the CDDL says bytes, and
+            # Haskell refuses a text string there ("expected bytes").
+            if decoding_cbor():
+                raise DeserializeException(
+                    f"{cls.__name__}: expected bytes, got a text string"
+                )
             value = bytes.fromhex(value)
         return cls(value)
 
@@ -154,9 +202,16 @@ class PoolKeyHash(VerificationKeyHash):
 
 
 class PoolMetadataHash(ConstrainedBytes):
-    """Hash of a stake pool metadata"""
+    """Hash of a stake pool metadata.
 
-    MAX_SIZE = MIN_SIZE = POOL_METADATA_HASH_SIZE
+    Haskell decodes it as a ``ByteArray`` of any length (``pmHash``,
+    cardano-ledger-core ``StakePool.hs``); only the POOL rule limits it to at most
+    32 bytes (``PoolMedataHashTooBig``). A registration with a shorter hash decodes,
+    so the size is not checked here.
+    """
+
+    MIN_SIZE = 0
+    MAX_SIZE = sys.maxsize
 
 
 class VrfKeyHash(ConstrainedBytes):
