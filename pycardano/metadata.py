@@ -117,6 +117,15 @@ class AlonzoMetadata(MapCBORSerializable):
 
 @dataclass
 class AuxiliaryData(CBORSerializable):
+    """Auxiliary data of a transaction.
+
+    Decoded auxiliary data keeps its original bytes (``AlonzoTxAuxData`` is
+    ``MemoBytes``, cardano-ledger-alonzo ``TxAuxData.hs:329``), and its hash is taken
+    over them (``hashTxAuxData``, cardano-ledger-core ``Core.hs:506-507``).
+    """
+
+    _MEMOIZE: ClassVar[bool] = True
+
     data: Union[Metadata, ShelleyMarryMetadata, AlonzoMetadata]
 
     def to_primitive(self) -> Primitive:

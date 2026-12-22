@@ -3,20 +3,46 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, List, Optional, Type, Union
 
 from pprintpp import pformat
 
-from pycardano._strict import InvalidByteSizeException, check_arity, check_bytes
+from pycardano._strict import (
+    InvalidByteSizeException,
+    check_arity,
+    check_bytes,
+    decode_context,
+    decoding_cbor,
+    decoding_protocol_version,
+)
+from pycardano.cbor import FrozenDict
+from pycardano.exception import DeserializeException
 from pycardano.key import ExtendedVerificationKey, VerificationKey
 from pycardano.nativescript import NativeScript
-from pycardano.plutus import PlutusV1Script, PlutusV2Script, PlutusV3Script, Redeemers
+from pycardano.plutus import (
+    PlutusV1Script,
+    PlutusV2Script,
+    PlutusV3Script,
+    RawPlutusData,
+    Redeemers,
+)
 from pycardano.serialization import (
+    SCRIPTS,
+    WITNESSES,
     ArrayCBORSerializable,
+    CBORSpans,
     IndefiniteList,
     MapCBORSerializable,
+    MemoList,
     NonEmptyOrderedSet,
+    OrderedSet,
+    _lazy_field_handler,
+    attach_element_memos,
     limit_primitive_type,
+    loads,
+    set_field_hook,
+    set_memo,
 )
 
 __all__ = ["VerificationKeyWitness", "TransactionWitnessSet"]
@@ -100,74 +126,233 @@ class VerificationKeyWitness(ArrayCBORSerializable):
         return pformat(fields, indent=2)
 
 
+_VKeyWitnesses = Optional[
+    Union[List[VerificationKeyWitness], NonEmptyOrderedSet[VerificationKeyWitness]]
+]
+_NativeScripts = Optional[Union[List[NativeScript], NonEmptyOrderedSet[NativeScript]]]
+_BootstrapWitnesses = Optional[List[Any]]
+_PlutusV1Scripts = Optional[
+    Union[List[PlutusV1Script], NonEmptyOrderedSet[PlutusV1Script]]
+]
+_PlutusV2Scripts = Optional[
+    Union[List[PlutusV2Script], NonEmptyOrderedSet[PlutusV2Script]]
+]
+_PlutusV3Scripts = Optional[
+    Union[List[PlutusV3Script], NonEmptyOrderedSet[PlutusV3Script]]
+]
+_Datums = Optional[Union[List[Any], IndefiniteList, NonEmptyOrderedSet[Any]]]
+
+
+def _datum_element(value: Any) -> RawPlutusData:
+    if isinstance(value, RawPlutusData):
+        return value
+    if isinstance(value, tuple):
+        value = list(value)
+    return RawPlutusData.from_primitive(value)
+
+
+def _decode_datums(value: Any) -> Any:
+    """Witness datums. On the CBOR decode path every datum is a
+    :class:`RawPlutusData`, which keeps its original bytes: Haskell hashes a datum
+    over them (``hashData``, cardano-ledger-core ``Plutus/Data.hs:259-260``)."""
+    datums = _DATUMS_HOOK(value)
+    if not decoding_cbor() or datums is None:
+        return datums
+    if isinstance(datums, OrderedSet):
+        converted = type(datums)(
+            [_datum_element(d) for d in datums], use_tag=datums._use_tag
+        )
+        converted._is_indefinite_list = datums._is_indefinite_list
+        return converted
+    datums[:] = [_datum_element(d) for d in datums]
+    return datums
+
+
+def _decode_redeemers(value: Any) -> Any:
+    """Redeemers (cardano-ledger-alonzo ``TxWits.hs:566-615``): from protocol version
+    9 a non-empty map, or a non-empty list; before 9 a list."""
+    if decoding_cbor():
+        is_map = isinstance(value, (dict, FrozenDict))
+        if is_map and decoding_protocol_version() < 9:
+            raise DeserializeException(
+                "Redeemers: the map form is not allowed before protocol version 9"
+            )
+        if decoding_protocol_version() >= 9 and not len(value):
+            raise DeserializeException(
+                "Redeemers: expected a non-empty map or list of redeemers"
+            )
+    return _REDEEMERS_PLAN(value)
+
+
+def _with_memo(container: Any, data: bytes, start: int, end: int, decode) -> Any:
+    """``container`` with the original bytes ``data[start:end]``; a plain ``list``
+    becomes a :class:`MemoList` to carry them."""
+    if type(container) is list:
+        container = MemoList(container)
+    set_memo(container, data, start, end, decode)
+    return container
+
+
+def _redecode_datum(version: int, raw: bytes) -> RawPlutusData:
+    with decode_context(version):
+        return _datum_element(loads(raw))
+
+
+def _memoized_datums(
+    datums: Any,
+    data: bytes,
+    start: int,
+    end: int,
+    version: int,
+    spans: Optional[CBORSpans] = None,
+):
+    attach_element_memos(
+        datums,
+        data,
+        (spans or CBORSpans(data)).items(start),
+        partial(_redecode_datum, version),
+        own_decode=True,
+    )
+    return _with_memo(
+        datums, data, start, end, partial(_redecode_witness_field, 4, version)
+    )
+
+
+def _memoized_redeemers(redeemers: Any, data: bytes, start: int, end: int, version):
+    return _with_memo(
+        redeemers, data, start, end, partial(_redecode_witness_field, 5, version)
+    )
+
+
+def _redecode_witness_field(key: int, version: int, raw: bytes) -> Any:
+    """Decode a witness-set field from its original bytes, as ``from_cbor`` of the
+    witness set decodes it (the reference for its memo)."""
+    with decode_context(version):
+        value = _WITNESS_FIELD_DECODERS[key](loads(raw))
+        if key == 4:
+            return _memoized_datums(value, raw, 0, len(raw), version)
+        return _memoized_redeemers(value, raw, 0, len(raw), version)
+
+
 @dataclass(repr=False)
 class TransactionWitnessSet(MapCBORSerializable):
-    vkey_witnesses: Optional[
-        Union[List[VerificationKeyWitness], NonEmptyOrderedSet[VerificationKeyWitness]]
-    ] = field(
+    """A transaction witness set (``AlonzoTxWitsRaw``, cardano-ledger-alonzo
+    ``TxWits.hs:618-753``).
+
+    A decoded witness set keeps its original bytes (``MemoBytes``, ``TxWits.hs:271``),
+    and so do its redeemers (``TxWits.hs:183``), its datums, as a collection and each
+    one (``TxDats``, ``TxWits.hs:369``; ``Data``, ``Plutus/Data.hs:111``), and its
+    native scripts (``Timelock``, cardano-ledger-allegra ``Scripts.hs:267``). The
+    script integrity hash takes the redeemers and the datums as their original bytes
+    (``Alonzo/Tx.hs:445-448``).
+
+    On the CBOR decode path the collections follow the decoders of the protocol
+    version: from version 9 each may carry the set tag and must not be empty, and
+    Plutus scripts must not repeat; before 9 they are plain lists.
+    """
+
+    _MEMOIZE = True
+
+    vkey_witnesses: _VKeyWitnesses = field(
         default=None,
         metadata={
             "key": 0,
             "optional": True,
+            "object_hook": set_field_hook(
+                "TxWits: vkey witnesses", _VKeyWitnesses, WITNESSES
+            ),
         },
     )
 
-    native_scripts: Optional[
-        Union[List[NativeScript], NonEmptyOrderedSet[NativeScript]]
-    ] = field(
+    native_scripts: _NativeScripts = field(
         default=None,
         metadata={
             "key": 1,
             "optional": True,
+            "object_hook": set_field_hook(
+                "TxWits: native scripts", _NativeScripts, WITNESSES
+            ),
         },
     )
 
     # TODO: Add bootstrap witness (byron) support
-    bootstrap_witness: Optional[List[Any]] = field(
-        default=None, metadata={"optional": True, "key": 2}
+    bootstrap_witness: _BootstrapWitnesses = field(
+        default=None,
+        metadata={
+            "optional": True,
+            "key": 2,
+            "object_hook": set_field_hook(
+                "TxWits: bootstrap witnesses", _BootstrapWitnesses, WITNESSES
+            ),
+        },
     )
 
-    plutus_v1_script: Optional[
-        Union[List[PlutusV1Script], NonEmptyOrderedSet[PlutusV1Script]]
-    ] = field(
+    plutus_v1_script: _PlutusV1Scripts = field(
         default=None,
         metadata={
             "key": 3,
             "optional": True,
+            "object_hook": set_field_hook(
+                "TxWits: Plutus V1 scripts", _PlutusV1Scripts, SCRIPTS
+            ),
         },
     )
 
-    plutus_data: Optional[Union[List[Any], IndefiniteList, NonEmptyOrderedSet[Any]]] = (
-        field(
-            default=None,
-            metadata={"optional": True, "key": 4},
-        )
+    plutus_data: _Datums = field(
+        default=None,
+        metadata={"optional": True, "key": 4, "object_hook": _decode_datums},
     )
 
     redeemer: Optional[Redeemers] = field(
         default=None,
-        metadata={"optional": True, "key": 5},
+        metadata={"optional": True, "key": 5, "object_hook": _decode_redeemers},
     )
 
-    plutus_v2_script: Optional[
-        Union[List[PlutusV2Script], NonEmptyOrderedSet[PlutusV2Script]]
-    ] = field(
+    plutus_v2_script: _PlutusV2Scripts = field(
         default=None,
         metadata={
             "key": 6,
             "optional": True,
+            "object_hook": set_field_hook(
+                "TxWits: Plutus V2 scripts", _PlutusV2Scripts, SCRIPTS
+            ),
         },
     )
 
-    plutus_v3_script: Optional[
-        Union[List[PlutusV3Script], NonEmptyOrderedSet[PlutusV3Script]]
-    ] = field(
+    plutus_v3_script: _PlutusV3Scripts = field(
         default=None,
         metadata={
             "key": 7,
             "optional": True,
+            "object_hook": set_field_hook(
+                "TxWits: Plutus V3 scripts", _PlutusV3Scripts, SCRIPTS
+            ),
         },
     )
+
+    def _attach_cbor_memo(
+        self, data: bytes, start: int, end: int, spans: Optional[CBORSpans] = None
+    ) -> None:
+        set_memo(self, data, start, end)
+        version = decoding_protocol_version()
+        spans = spans or CBORSpans(data)
+        for key, value_start, value_end in spans.entries(start):
+            if key == 1 and self.native_scripts is not None:
+                attach_element_memos(
+                    self.native_scripts,
+                    data,
+                    spans.items(value_start),
+                    lambda raw: NativeScript.from_cbor(raw, protocol_version=version),
+                    spans=spans,
+                )
+            elif key == 4 and self.plutus_data is not None:
+                self.plutus_data = _memoized_datums(
+                    self.plutus_data, data, value_start, value_end, version, spans
+                )
+            elif key == 5 and self.redeemer is not None:
+                self.redeemer = _memoized_redeemers(
+                    self.redeemer, data, value_start, value_end, version
+                )
 
     def convert_to_latest_spec(self):
         # Convert lists to NonEmptyOrderedSet for fields that should use NonEmptyOrderedSet
@@ -198,3 +383,8 @@ class TransactionWitnessSet(MapCBORSerializable):
             and not self.plutus_v2_script
             and not self.plutus_v3_script
         )
+
+
+_DATUMS_HOOK = set_field_hook("TxWits: datums", _Datums, WITNESSES)
+_REDEEMERS_PLAN = _lazy_field_handler(Optional[Redeemers])  # type: ignore[arg-type]
+_WITNESS_FIELD_DECODERS = {4: _decode_datums, 5: _decode_redeemers}

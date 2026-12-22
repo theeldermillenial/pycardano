@@ -8,7 +8,7 @@ import typing
 from dataclasses import dataclass, field, fields
 from enum import Enum
 from hashlib import sha256
-from typing import Any, List, Optional, Tuple, Type, Union
+from typing import Any, ClassVar, List, Optional, Tuple, Type, Union
 from weakref import WeakKeyDictionary
 
 from cbor2 import CBORTag
@@ -550,7 +550,13 @@ class PlutusData(ArrayCBORSerializable):
         >>> test.to_cbor_hex()
         'd87a9f187b43333231ff'
         >>> assert test == Test.from_cbor("d87a9f187b43333231ff")
+
+    Decoded with :meth:`from_cbor`, it keeps its original bytes, and its hash is
+    taken over them (``Data`` is ``MemoBytes``, cardano-ledger-core
+    ``Plutus/Data.hs:111``).
     """
+
+    _MEMOIZE: ClassVar[bool] = True
 
     MAX_BYTES_SIZE = 64
 
@@ -838,11 +844,22 @@ class PlutusData(ArrayCBORSerializable):
         return self.__class__.from_cbor(self.to_cbor_hex())
 
 
-RawDatum = Union[PlutusData, dict, int, bytes, IndefiniteList, RawCBOR, CBORTag]
+# A Plutus ``List`` arrives as a definite or an indefinite array; both are data
+# (cardano-ledger-core ``Plutus/Data.hs``, ``decodeData`` via plutus-core).
+RawDatum = Union[PlutusData, dict, int, bytes, list, IndefiniteList, RawCBOR, CBORTag]
 
 
 @dataclass(repr=True)
 class RawPlutusData(CBORSerializable):
+    """Plutus data kept as decoded CBOR primitives.
+
+    Decoded Plutus data keeps its original bytes (``Data`` is ``MemoBytes``,
+    cardano-ledger-core ``Plutus/Data.hs:111``), and its hash is taken over them
+    (``hashData``, ``Plutus/Data.hs:259-260``).
+    """
+
+    _MEMOIZE: ClassVar[bool] = True
+
     data: RawDatum
 
     def to_primitive(self) -> Primitive:
@@ -903,7 +920,7 @@ class RawPlutusData(CBORSerializable):
 
     @classmethod
     @limit_primitive_type(
-        PlutusData, dict, int, bytes, IndefiniteList, RawCBOR, CBORTag
+        PlutusData, dict, int, bytes, list, IndefiniteList, RawCBOR, CBORTag
     )  # equal to RawDatum parameter list
     def from_primitive(cls: Type[RawPlutusData], value: RawDatum) -> RawPlutusData:
         def _normalize(obj):
@@ -1106,6 +1123,11 @@ class RedeemerValue(ArrayCBORSerializable):
 
 @typechecked
 class RedeemerMap(DictCBORSerializable):
+    """Redeemers in the map form. Decoded redeemers keep their original bytes
+    (``Redeemers`` is ``MemoBytes``, cardano-ledger-alonzo ``TxWits.hs:183``)."""
+
+    _MEMOIZE: ClassVar[bool] = True
+
     KEY_TYPE = RedeemerKey
 
     VALUE_TYPE = RedeemerValue

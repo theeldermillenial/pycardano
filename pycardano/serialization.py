@@ -8,12 +8,13 @@ import re
 import types
 import typing
 from collections import OrderedDict, UserList, defaultdict
+from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 from decimal import Decimal
 from fractions import Fraction
-from functools import wraps
+from functools import partial, wraps
 from inspect import getfullargspec, isclass
 from io import BytesIO
 from typing import (
@@ -41,12 +42,13 @@ from pprintpp import pformat
 from typeguard import typeguard_ignore
 
 from pycardano._strict import (
-    _DECODING_CBOR,
     check_arity,
     check_tag,
+    decode_context,
     decode_negative_bignum,
     decode_positive_bignum,
     decoding_cbor,
+    decoding_protocol_version,
 )
 from pycardano.cbor import FrozenDict, cbor2
 from pycardano.exception import DeserializeException, SerializeException
@@ -70,6 +72,9 @@ __all__ = [
     "MapCBORSerializable",
     "DictCBORSerializable",
     "RawCBOR",
+    "MemoList",
+    "original_cbor",
+    "decode_context",
     "list_hook",
     "limit_primitive_type",
     "OrderedSet",
@@ -111,6 +116,9 @@ class CBORDeserializeException(DeserializeException, cbor2.CBORDecodeError):
 
 
 class IndefiniteList(Indefinite, UserList):
+    # Original bytes when decoded as a hashed collection (see ``_Memo``).
+    _cbor_memo: Optional[_Memo] = None
+
     def __init__(self, li: Primitive):  # type: ignore
         if isinstance(li, FrozenList):
             super().__init__(list(li))  # type: ignore
@@ -120,6 +128,18 @@ class IndefiniteList(Indefinite, UserList):
     def __iter__(self):
         # UserList inherits Sequence.__iter__, which indexes one item at a time.
         return iter(self.data)
+
+
+class MemoList(list):
+    """A ``list`` decoded from CBOR that keeps its original bytes.
+
+    Used for the definite-length, untagged form of collections Haskell hashes as a
+    whole: the datums and the list form of the redeemers of a witness set, which
+    enter the script integrity hash with their original bytes. It is a plain
+    ``list`` in every other respect.
+    """
+
+    _cbor_memo: Optional[_Memo] = None
 
 
 class IndefiniteFrozenList(FrozenList, IndefiniteList):  # type: ignore
@@ -461,6 +481,10 @@ def default_encoder(
         f"Type of input value is not CBORSerializable, " f"got {type(value)} instead."
     )
     if isinstance(value, (IndefiniteList, IndefiniteFrozenList)):
+        memo = value._cbor_memo
+        if memo is not None:
+            encoder.write(_memo_bytes(value, memo))
+            return
         # Indefinite containers are selected globally by cbor2, so explicitly write
         # this container to preserve PyCardano's per-list representation.
         encoder.write(b"\x9f")
@@ -497,10 +521,22 @@ def default_encoder(
     elif isinstance(value, FrozenDict):
         encoder.encode(dict(value))
     else:
-        encoder.encode(value.to_validated_primitive())
+        memo = value._cbor_memo
+        if memo is not None:
+            encoder.write(_memo_bytes(value, memo, validate=True))
+            return
+        token = _ENCODING.set(True)
+        try:
+            encoder.encode(value.to_validated_primitive())
+        finally:
+            _ENCODING.reset(token)
 
 
 def _encode_indefinite_list(encoder: CBOREncoder, value: IndefiniteList) -> None:
+    memo = value._cbor_memo
+    if memo is not None:
+        encoder.write(_memo_bytes(value, memo))
+        return
     encoder.write(b"\x9f")
     # A plain IndefiniteList is a UserList: iterate its storage directly rather than
     # through the slow Sequence.__iter__. IndefiniteFrozenList has no usable .data.
@@ -523,7 +559,16 @@ def _encode_indefinite_dict(encoder: CBOREncoder, value: IndefiniteDict) -> None
 # Per-type writers for the indefinite-length types, producing the same bytes as the
 # matching branches of :func:`default_encoder` without its isinstance cascade. cbor2
 # looks encoders up by exact type, so every concrete class is listed.
+def _encode_memo_list(encoder: CBOREncoder, value: MemoList) -> None:
+    memo = value._cbor_memo
+    if memo is not None:
+        encoder.write(_memo_bytes(value, memo))
+        return
+    encoder.encode(list(value))
+
+
 ENCODERS: Dict[type, Callable[[CBOREncoder, Any], None]] = {
+    MemoList: _encode_memo_list,
     IndefiniteList: _encode_indefinite_list,
     IndefiniteFrozenList: _encode_indefinite_list,
     IndefiniteByteString: _write_indefinite_string,
@@ -553,6 +598,241 @@ def dumps(obj: Any, **kwargs: Any) -> bytes:
             # each one has to be claimed explicitly for the representation to survive.
             encoders.setdefault(indefinite_type, default)
     return _cbor2_dumps(obj, encoders=encoders, **kwargs)
+
+
+# --- Original bytes (Haskell ``MemoBytes``, audit fix 1) ---------------------------
+#
+# Haskell keeps the bytes a value was decoded from next to the value, and every hash
+# and every re-serialization of it uses those bytes (``MemoBytes``,
+# cardano-ledger-core ``MemoBytes/Internal.hs:112-116``; encoding writes
+# ``encodePreEncoded`` of them, ``Internal.hs:167-168``). That is what a transaction
+# id, a datum hash, a native script hash, an auxiliary data hash and the script
+# integrity hash are computed over (``txIdTxBody``, ``Core.hs:674-675``;
+# ``hashData``, ``Plutus/Data.hs:259-260``; ``hashScriptIntegrity`` over
+# ``originalBytes``, ``Alonzo/Tx.hs:445-455``). Re-encoding with pycardano's encoder
+# loses non-minimal integers and lengths, key order of records and indefinite-length
+# records, so a hash taken over it can differ from Haskell's.
+#
+# A value decoded by ``from_cbor`` therefore records the exact byte span it came
+# from. When it is encoded again, pycardano writes those bytes if the value is still
+# the value they decode to, and its own encoding otherwise:
+#
+# 1. The value is encoded as before. If that gives the original bytes (the input was
+#    already in pycardano's encoding, the common case), they are written.
+# 2. Otherwise ``current`` is the value encoded with the memoized parts it contains
+#    written as their own original bytes, and ``reference`` is the value freshly
+#    decoded from the original bytes, encoded the same way (computed once, on first
+#    need, and cached). ``current == reference`` means the value was not changed
+#    since it was decoded, so the original bytes are written. Otherwise the value
+#    was changed (Haskell builds a new ``MemoBytes`` from the canonical encoding in
+#    that case, ``mkMemoized``, ``Internal.hs:291-293``) and ``current`` is written.
+
+# True while a value is being encoded to bytes. ``to_primitive`` called by user code
+# returns the structured primitive as before; only an encode writes original bytes.
+_ENCODING: ContextVar[bool] = ContextVar("pycardano_encoding", default=False)
+
+
+class _Memo:
+    """The original bytes of a decoded value, and how to decode them again."""
+
+    __slots__ = ("raw", "decode", "reference")
+
+    def __init__(self, raw: bytes, decode: Callable[[bytes], Any]):
+        self.raw = raw
+        self.decode = decode
+        self.reference: Optional[bytes] = None
+
+    # The bytes and the decoder never change, so copies of a value share its memo.
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
+
+    def __reduce__(self):
+        return (_Memo, (self.raw, self.decode))
+
+
+def _encode_value(value: Any, parts: bool = True, validate: bool = False) -> bytes:
+    """Encode ``value`` but not as its own original bytes. With ``parts``, the
+    memoized values it contains are written as their original bytes."""
+    token = _ENCODING.set(parts)
+    try:
+        if isinstance(value, CBORSerializable):
+            primitive = (
+                value.to_validated_primitive() if validate else value.to_primitive()
+            )
+        elif isinstance(value, MemoList):
+            primitive = list(value)
+        elif isinstance(value, IndefiniteList):
+            primitive = IndefiniteList(list(value.data))
+        else:
+            primitive = value
+        return _cbor2_dumps(primitive, encoders=ENCODERS, default=default_encoder)
+    finally:
+        _ENCODING.reset(token)
+
+
+def _memo_bytes(value: Any, memo: _Memo, validate: bool = False) -> bytes:
+    """The bytes to write for a memoized ``value``: its original bytes while it is
+    unchanged, its current encoding otherwise."""
+    raw = memo.raw
+    if _encode_value(value, parts=False, validate=validate) == raw:
+        return raw
+    current = _encode_value(value)
+    if current == raw:
+        return raw
+    reference = memo.reference
+    if reference is None:
+        reference = memo.reference = _encode_value(memo.decode(raw))
+    return raw if current == reference else current
+
+
+def _redecode(cls: Any, protocol_version: int, raw: bytes) -> Any:
+    return cls.from_cbor(raw, protocol_version=protocol_version)
+
+
+def set_memo(
+    value: Any,
+    data: bytes,
+    start: int,
+    end: int,
+    decode: Optional[Callable[[bytes], Any]] = None,
+) -> None:
+    """Record ``data[start:end]`` as the original bytes of ``value``.
+
+    ``decode(raw)`` must rebuild the value from those bytes exactly as it was built
+    when it was decoded. By default it is ``type(value).from_cbor`` at the protocol
+    version of the current decode.
+    """
+    raw = data if start == 0 and end == len(data) else data[start:end]
+    if decode is None:
+        decode = partial(_redecode, type(value), decoding_protocol_version())
+    try:
+        value._cbor_memo = _Memo(bytes(raw), decode)
+    except AttributeError:  # a slotted class (user-defined Plutus data, say)
+        pass
+
+
+def original_cbor(value: Any) -> Optional[bytes]:
+    """The bytes ``value`` was decoded from, when it keeps them (else ``None``).
+
+    These are the bytes Haskell hashes. They are the bytes pycardano writes for the
+    value while it is unchanged; :meth:`CBORSerializable.to_cbor` returns them then.
+    """
+    memo = getattr(value, "_cbor_memo", None)
+    return None if memo is None else memo.raw
+
+
+# --- Byte spans of CBOR items ------------------------------------------------------
+#
+# Needed to find the original bytes of the parts of a decoded value. The cbor2 fork
+# exposes the item boundaries through ``CBORTokenReader.skip_item``; with a stock
+# cbor2 a small pure-Python reader finds the same boundaries.
+
+_TokenReader = getattr(cbor2, "CBORTokenReader", None)
+
+
+def _cbor_head(data: bytes, offset: int) -> typing.Tuple[int, Optional[int], int]:
+    """``(major type, argument, offset after the head)``; the argument is ``None``
+    for an indefinite length."""
+    initial = data[offset]
+    major, info = initial >> 5, initial & 31
+    offset += 1
+    if info < 24:
+        return major, info, offset
+    if info < 28:
+        n = 1 << (info - 24)
+        return major, int.from_bytes(data[offset : offset + n], "big"), offset + n
+    if info == 31:
+        return major, None, offset
+    raise DeserializeException(f"Invalid CBOR additional information {info}")
+
+
+def _py_item_end(data: bytes, offset: int) -> int:
+    major, argument, offset = _cbor_head(data, offset)
+    if major in (0, 1, 7):
+        return offset
+    if major in (2, 3):
+        if argument is None:
+            while data[offset] != 0xFF:
+                offset = _py_item_end(data, offset)
+            return offset + 1
+        return offset + argument
+    if major == 6:
+        return _py_item_end(data, offset)
+    count = argument if major == 4 else (None if argument is None else 2 * argument)
+    if count is None:
+        while data[offset] != 0xFF:
+            offset = _py_item_end(data, offset)
+        return offset + 1
+    for _ in range(count):
+        offset = _py_item_end(data, offset)
+    return offset
+
+
+class CBORSpans:
+    """Item boundaries in a CBOR byte string."""
+
+    __slots__ = ("data", "_reader")
+
+    def __init__(self, data: bytes):
+        self.data = data
+        self._reader = (
+            _TokenReader(data, allow_indefinite=True, allow_non_preferred=True)
+            if _TokenReader is not None
+            else None
+        )
+
+    def end(self, offset: int) -> int:
+        """Where the item starting at ``offset`` ends."""
+        reader = self._reader
+        if reader is None:
+            return _py_item_end(self.data, offset)
+        reader.position = offset
+        return reader.skip_item()[1]
+
+    def _container(self, offset: int, major: int) -> typing.Tuple[Optional[int], int]:
+        data = self.data
+        found, argument, offset = _cbor_head(data, offset)
+        while found == 6:  # tags (258 on sets) around the container
+            found, argument, offset = _cbor_head(data, offset)
+        if found != major:
+            raise DeserializeException(
+                f"Expected CBOR major type {major}, got {found} at offset {offset}"
+            )
+        return argument, offset
+
+    def items(self, offset: int) -> List[typing.Tuple[int, int]]:
+        """The ``(start, end)`` of every element of the array at ``offset`` (tags
+        around the array are skipped)."""
+        count, offset = self._container(offset, 4)
+        spans: List[typing.Tuple[int, int]] = []
+        data = self.data
+        while (count is None and data[offset] != 0xFF) or (
+            count is not None and len(spans) < count
+        ):
+            end = self.end(offset)
+            spans.append((offset, end))
+            offset = end
+        return spans
+
+    def entries(self, offset: int) -> List[typing.Tuple[Any, int, int]]:
+        """``(key, value start, value end)`` for every entry of the map at
+        ``offset``. Unsigned integer keys are given as ``int``; other keys as
+        ``None``."""
+        count, offset = self._container(offset, 5)
+        entries: List[typing.Tuple[Any, int, int]] = []
+        data = self.data
+        while (count is None and data[offset] != 0xFF) or (
+            count is not None and len(entries) < count
+        ):
+            major, argument, after = _cbor_head(data, offset)
+            key_end = self.end(offset)
+            value_end = self.end(key_end)
+            entries.append((argument if major == 0 else None, key_end, value_end))
+            offset = value_end
+        return entries
 
 
 def _decode_ordered_set(value: Any, immutable: bool) -> CBORTag:
@@ -914,6 +1194,38 @@ class CBORSerializable:
     # declare ``__slots__`` still get a ``__dict__`` as before.
     __slots__ = ()
 
+    # The original bytes of a value decoded by ``from_cbor``, for the types Haskell
+    # memoizes (see ``_Memo``). A class attribute, so that a value without them and
+    # slotted classes pay nothing.
+    _cbor_memo: ClassVar[Optional[_Memo]] = None
+
+    # Whether ``from_cbor`` records the original bytes of values of this class.
+    _MEMOIZE: ClassVar[bool] = False
+
+    @property
+    @typeguard_ignore
+    def original_cbor(self) -> Optional[bytes]:
+        """The bytes this value was decoded from, when it keeps them, else ``None``.
+
+        Values of the types Haskell memoizes (``MemoBytes``) keep them when they are
+        decoded with :meth:`from_cbor`: transaction bodies, transaction outputs,
+        witness sets, redeemers, Plutus data, native scripts and auxiliary data. While
+        the value is unchanged, :meth:`to_cbor` returns exactly these bytes and every
+        hash of the value is computed over them.
+        """
+        memo = self._cbor_memo
+        return None if memo is None else memo.raw
+
+    @typeguard_ignore
+    def _attach_cbor_memo(
+        self, data: bytes, start: int, end: int, spans: Optional[CBORSpans] = None
+    ) -> None:
+        """Record the original bytes ``data[start:end]`` of this decoded value and
+        of the memoized values inside it. Called by :meth:`from_cbor`. ``spans``
+        may be passed to reuse a reader over ``data``."""
+        if self._MEMOIZE:
+            set_memo(self, data, start, end)
+
     def to_shallow_primitive(self) -> Union[Primitive, CBORSerializable]:
         """
         Convert the instance to a CBOR primitive. If the primitive is a container, e.g. list, dict, the type of
@@ -954,6 +1266,9 @@ class CBORSerializable:
         # NOTE: intentionally un-annotated so the ``@typechecked`` class decorator does
         # not wrap this hot recursive worker with a return-type check.
         result = self.to_shallow_primitive()
+        # While encoding to bytes, memoized values inside are written as their
+        # original bytes (see ``_Memo``).
+        encoding = _ENCODING.get()
 
         def _dfs(value, freeze=False):
             tv = type(value)
@@ -962,6 +1277,10 @@ class CBORSerializable:
             if tv in _SCALAR_TYPES:
                 return value
             if isinstance(value, CBORSerializable):
+                if encoding:
+                    memo = value._cbor_memo
+                    if memo is not None:
+                        return RawCBOR(_memo_bytes(value, memo))
                 # Preserve polymorphic dispatch: subclasses that override
                 # ``to_primitive`` must run their override (and its own type check).
                 # For everything that uses the base implementation, recurse through the
@@ -997,6 +1316,10 @@ class CBORSerializable:
             elif isinstance(
                 value, (IndefiniteFrozenList, FrozenList, IndefiniteList, list)
             ):
+                if encoding and (tv is MemoList or tv is IndefiniteList):
+                    memo = value._cbor_memo
+                    if memo is not None:
+                        return RawCBOR(_memo_bytes(value, memo))
                 # Iterate the underlying storage for a plain IndefiniteList (a UserList)
                 # to avoid the slow collections.abc.Sequence.__iter__ generator. Must use
                 # an identity check: IndefiniteFrozenList is a subclass with no usable .data.
@@ -1149,11 +1472,25 @@ class CBORSerializable:
 
     @classmethod
     @typeguard_ignore
-    def from_cbor(cls: Type[CBORBase], payload: Union[str, bytes]) -> CBORBase:
+    def from_cbor(
+        cls: Type[CBORBase],
+        payload: Union[str, bytes],
+        *,
+        protocol_version: Optional[int] = None,
+    ) -> CBORBase:
         """Restore a CBORSerializable object from a CBOR.
+
+        The CBOR rules of the Haskell ledger apply: exact record sizes, bytes where the
+        CDDL says bytes, integer domains, and the rules of the decoder version
+        ``protocol_version``. Values of the types Haskell memoizes keep their original
+        bytes (:attr:`original_cbor`), and their hashes are computed over them.
 
         Args:
             payload (Union[str, bytes]): CBOR bytes or hex string to restore from.
+            protocol_version (Optional[int]): The major protocol version to decode at,
+                as Haskell's decoder ``Version``. The node decodes a transaction at its
+                era's ``eraProtVerLow`` (9 for Conway, 7 for Babbage, 5 for Alonzo, ...).
+                Defaults to 9, Conway.
 
         Returns:
             CBORBase: Restored CBORSerializable object of the specific subclass type.
@@ -1221,16 +1558,19 @@ class CBORSerializable:
 
         # Mark the decode as coming from CBOR for the duration of the call, so that
         # ``from_primitive`` methods apply the CBOR rules (exact record sizes, bytes
-        # where the CDDL says bytes) rather than their Python conveniences.
-        token = _DECODING_CBOR.set(True)
-        try:
+        # where the CDDL says bytes, version gates) rather than their Python
+        # conveniences.
+        with decode_context(protocol_version):
             value = loads(payload)
-            return cls.from_primitive(value)
-        finally:
-            _DECODING_CBOR.reset(token)
+            obj = cls.from_primitive(value)
+            if isinstance(obj, CBORSerializable):
+                obj._attach_cbor_memo(payload, 0, len(payload))
+            return obj
 
     def __repr__(self):
-        return pformat(vars(self), indent=2)
+        return pformat(
+            {k: v for k, v in vars(self).items() if k != "_cbor_memo"}, indent=2
+        )
 
     @property
     def json_type(self) -> str:
@@ -2054,10 +2394,16 @@ class DictCBORSerializable(CBORSerializable):
         return self.data.__repr__()
 
     def __copy__(self):
-        return self.__class__(self)
+        copied = self.__class__(self)
+        if self._cbor_memo is not None:
+            copied._cbor_memo = self._cbor_memo
+        return copied
 
     def __deepcopy__(self, memo):
-        return self.__class__(deepcopy(self.data, memo))
+        copied = self.__class__(deepcopy(self.data, memo))
+        if self._cbor_memo is not None:
+            copied._cbor_memo = self._cbor_memo
+        return copied
 
     def validate(self):
         for key, value in self.data.items():
@@ -2285,7 +2631,11 @@ class OrderedSet(Generic[T], CBORSerializable):
         raise ValueError(f"Cannot deserialize {value} to {cls}")
 
     def __deepcopy__(self, memo):
-        return self.__class__(deepcopy(list(self), memo), use_tag=self._use_tag)
+        copied = self.__class__(deepcopy(list(self), memo), use_tag=self._use_tag)
+        copied._is_indefinite_list = self._is_indefinite_list
+        if self._cbor_memo is not None:
+            copied._cbor_memo = self._cbor_memo
+        return copied
 
     def __hash__(self):
         return hash(self.to_shallow_primitive())
@@ -2313,6 +2663,156 @@ class NonEmptyOrderedSet(OrderedSet[T]):
         if not result:
             raise ValueError("NonEmptyOrderedSet cannot be empty")
         return result
+
+
+# --- Collection rules of the Haskell decoders (audit fixes 7 and 13) ---------------
+
+_SET_TAG = 258
+
+SET = "set"
+"""``decodeSet`` (cardano-ledger-binary ``Decoding/Decoder.hs:931-955``): from version
+9 the 258 tag is allowed and duplicates are refused ("Final number of elements ...
+does not match the total count that was decoded", ``decodeListLikeEnforceNoDuplicates``,
+``Decoder.hs:1018-1034``); from 2 to 8 the tag is refused and duplicates are dropped."""
+
+OSET = "oset"
+"""``OSet`` (cardano-data ``Data/OSet/Strict.hs:109-116``, Conway certificates and
+proposal procedures): the tag is allowed and duplicates are refused. Before Conway
+(version < 9) these fields were plain lists (``decodeStrictSeq``)."""
+
+WITNESSES = "witnesses"
+"""Key, bootstrap and native script witnesses and datums of a witness set
+(cardano-ledger-alonzo ``TxWits.hs:343-363,630-648,733-753``): from version 9 the tag
+is allowed and the collection must not be empty, duplicates are allowed (the
+no-duplicate decoders start at version 12, Dijkstra); before 9 a plain list."""
+
+SCRIPTS = "scripts"
+"""Plutus scripts of a witness set (``TxWits.hs:776-801``, ``scriptDecoderV9``): from
+version 9 the tag is allowed, duplicates are refused and the collection must not be
+empty; before 9 a plain list."""
+
+
+def _set_elements(name: str, value: Any) -> typing.Tuple[Any, bool]:
+    """The elements of a CBOR set or list, and whether it carried the 258 tag."""
+    if isinstance(value, CBORTag):
+        if value.tag != _SET_TAG:
+            raise DeserializeException(f"{name}: unexpected CBOR tag {value.tag}")
+        return value.value, True
+    return value, False
+
+
+def _duplicate_count(decoded: Any, n_elements: int) -> int:
+    if isinstance(decoded, OrderedSet):
+        distinct = len(decoded)
+    else:
+        distinct = len(OrderedSet(list(decoded), use_tag=False))
+    return n_elements - distinct
+
+
+def set_field_hook(
+    name: str, field_type: Any, kind: str, non_empty: bool = False
+) -> Callable[[Any], Any]:
+    """A field ``object_hook`` that decodes a set-like field as before and applies the
+    Haskell rules of ``kind`` (``SET``, ``OSET``, ``WITNESSES`` or ``SCRIPTS``) on the
+    CBOR decode path. ``non_empty`` adds the Conway decoders' guard for a field that
+    must not be empty when present (version 9 on)."""
+    plan = _lazy_field_handler(field_type)
+
+    def hook(value: Any) -> Any:
+        if not decoding_cbor():
+            return plan(value)
+        elements, tagged = _set_elements(name, value)
+        conway = decoding_protocol_version() >= 9
+        if tagged and not conway:
+            # Before version 9 these are decoded with ``decodeList``/``decodeSet``
+            # without the tag: cborg reports "expected list len or indef".
+            raise DeserializeException(
+                f"{name}: the set tag 258 is not allowed before protocol version 9"
+            )
+        if not isinstance(elements, (list, tuple, IndefiniteList, FrozenList)):
+            raise DeserializeException(
+                f"{name}: expected an array, got {type(elements).__name__}"
+            )
+        n_elements = len(elements)
+        if conway and n_elements == 0 and (non_empty or kind in (WITNESSES, SCRIPTS)):
+            raise DeserializeException(f"{name} must be non-empty when supplied")
+        decoded = plan(value)
+        if kind == WITNESSES:
+            return decoded
+        duplicates = _duplicate_count(decoded, n_elements)
+        if duplicates:
+            if conway:
+                raise DeserializeException(
+                    f"{name}: Final number of elements: {n_elements - duplicates} "
+                    f"does not match the total count that was decoded: {n_elements}"
+                )
+            if kind == SET and isinstance(decoded, list):
+                # ``Set.fromList``: duplicates are dropped before version 9.
+                decoded = type(decoded)(OrderedSet(list(decoded), use_tag=False))
+        return decoded
+
+    return hook
+
+
+def non_empty_hook(
+    name: str, handler: Callable[[Any], Any], always: bool = False
+) -> Callable[[Any], Any]:
+    """A field ``object_hook`` running ``handler`` and refusing an empty result on the
+    CBOR decode path: from version 9 (a Conway body guard, ``fieldGuarded`` in
+    ``ConwayTxBodyRaw``) or, with ``always``, at every version."""
+
+    def hook(value: Any) -> Any:
+        decoded = handler(value)
+        if (
+            decoding_cbor()
+            and (always or decoding_protocol_version() >= 9)
+            and not len(decoded)
+        ):
+            raise DeserializeException(f"{name} must be non-empty when supplied")
+        return decoded
+
+    return hook
+
+
+def attach_element_memos(
+    container: Any,
+    data: bytes,
+    item_spans: List[typing.Tuple[int, int]],
+    decode_one: Callable[[bytes], Any],
+    own_decode: bool = False,
+    spans: Optional[CBORSpans] = None,
+) -> None:
+    """Give each element of a decoded collection the original bytes of its item.
+
+    ``item_spans`` are the items on the wire, in order, and ``decode_one(raw)`` decodes one
+    item as the collection's decoder did. When an ``OrderedSet`` dropped duplicates,
+    each element is matched to the first item it was decoded from. With
+    ``own_decode``, ``decode_one`` is also what rebuilds an element from its bytes
+    (otherwise the element's own ``from_cbor``).
+    """
+    elements = list(container)
+    if len(elements) == len(item_spans):
+        pairs: Iterable[typing.Tuple[Any, typing.Tuple[int, int]]] = zip(
+            elements, item_spans
+        )
+    elif isinstance(container, OrderedSet):
+        matched = []
+        taken = set()
+        for span in item_spans:
+            index = container._dict.get(
+                container._dedup_key(decode_one(data[span[0] : span[1]]))
+            )
+            if index is not None and index not in taken:
+                taken.add(index)
+                matched.append((elements[index], span))
+        pairs = iter(matched)
+    else:
+        return
+    for element, (start, end) in pairs:
+        if own_decode:
+            set_memo(element, data, start, end, decode_one)
+        elif isinstance(element, CBORSerializable):
+            element._attach_cbor_memo(data, start, end, spans)
 
 
 @dataclass(repr=False)

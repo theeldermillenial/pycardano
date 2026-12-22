@@ -6,7 +6,12 @@ oracle of the vibe-node project (``infra/ledger-oracle``), a small program linke
 against the exact library set of cardano-node 11.2.4 (cardano-ledger-conway
 1.24.0.2). For each vector it runs ``decodeFullAnnotator`` of ``Tx TopTx ConwayEra``
 at protocol version 10 and, when Haskell accepts, returns the tx id computed over
-the original body bytes.
+the original body bytes. The stage-2 vectors (names starting with ``s2``) may name
+another era and protocol version (Babbage at 7, for the rules before version 9);
+for the accepted ones the oracle also decodes the witness set (kind ``witnesses``)
+and the auxiliary data (kind ``auxdata``) and returns their hashes over the
+original bytes, and the expected datum and native script hashes are computed from
+the vector's own bytes.
 
 The answers are written to ``conway_tx_decode.json`` next to this file. The test
 suite reads only that JSON, so running the tests needs no Docker and no oracle.
@@ -846,19 +851,383 @@ def vectors() -> dict:
     return V
 
 
-def ask_oracle(raw: list) -> list:
+# --- stage 2: original bytes, collection rules, value rules, protocol versions -----
+#
+# Each vector names the era and the major protocol version it is decoded at. Conway
+# decodes at 9 and later; Babbage, which decodes at 7 (its ``eraProtVerLow``), gives
+# the rules before version 9 with a body decoder that has no Conway guards.
+
+CONWAY, BABBAGE = ("conway", 10), ("babbage", 7)
+
+# Plutus data and native scripts in a non-minimal encoding: the same values encode
+# shorter, so a hash taken over a re-encoding differs from Haskell's.
+DATUM_NONMIN = tag(121, arr(b"\x1a\x00\x00\x00\x01"))  # Constr 0 [1], int as 4 bytes
+DATUM_INDEF = tag(
+    121, b"\x9f" + uint(1) + uint(2) + b"\xff"
+)  # Constr 0 [1, 2], indefinite
+DATUM_INT = b"\x19\x00\x2a"  # 42 as a 2-byte uint
+SCRIPT_NONMIN = arr(uint(4), b"\x1a\x00\x00\x00\x0a")  # InvalidBefore 10, 4-byte int
+SCRIPT_SIG = arr(uint(0), bs(PKH))
+PLUTUS_V2 = bs(b"\x01\x02\x03\x04")
+
+
+def untagged_wits(*extra: tuple) -> bytes:
+    return mp((uint(0), arr(arr(bs(VKEY), bs(SIG)))), *extra)
+
+
+def stage2_vectors() -> dict:
+    V = {}
+
+    # Fix 1: original bytes of the body, witness set, datums, redeemers, scripts,
+    # auxiliary data and outputs.
+    V["s2 valid: witness datums non-minimal int and indefinite"] = (
+        tx(w=wits(None, (uint(4), set258(DATUM_NONMIN, DATUM_INDEF)))),
+        CONWAY,
+    )
+    V["s2 valid: witness datums untagged, length header non-minimal"] = (
+        tx(w=wits(None, (uint(4), b"\x98\x02" + DATUM_NONMIN + DATUM_INT))),
+        CONWAY,
+    )
+    V["s2 valid: witness datums untagged indefinite"] = (
+        tx(w=wits(None, (uint(4), b"\x9f" + DATUM_INT + DATUM_NONMIN + b"\xff"))),
+        CONWAY,
+    )
+    V["s2 valid: witness datums list, map, bytes and empty list"] = (
+        tx(
+            w=wits(
+                None,
+                (
+                    uint(4),
+                    set258(
+                        b"\x98\x02\x01\x02",
+                        b"\x80",
+                        mp((uint(1), uint(2))),
+                        bs(b"\x00\x01"),
+                        b"\x9f\x01\xff",
+                    ),
+                ),
+            )
+        ),
+        CONWAY,
+    )
+    V["s2 valid: redeemers map, ex units non-minimal"] = (
+        tx(
+            w=wits(
+                None,
+                (
+                    uint(5),
+                    mp(
+                        (
+                            arr(uint(0), uint(0)),
+                            arr(DATUM_NONMIN, arr(b"\x1a\x00\x00\x00\x01", uint(1))),
+                        )
+                    ),
+                ),
+            )
+        ),
+        CONWAY,
+    )
+    V["s2 valid: redeemers list form, index non-minimal"] = (
+        tx(
+            w=wits(
+                None,
+                (
+                    uint(5),
+                    arr(arr(uint(0), b"\x19\x00\x00", uint(0), arr(uint(1), uint(1)))),
+                ),
+            )
+        ),
+        CONWAY,
+    )
+    V["s2 valid: native script witness non-minimal"] = (
+        tx(w=wits(None, (uint(1), set258(SCRIPT_NONMIN, SCRIPT_SIG)))),
+        CONWAY,
+    )
+    V["s2 valid: aux data metadata non-minimal"] = (
+        tx(aux=mp((b"\x19\x02\xd1", mp((text("k"), b"\x1a\x00\x00\x00\x01"))))),
+        CONWAY,
+    )
+    V["s2 valid: aux data alonzo form indefinite"] = (
+        tx(aux=tag(259, b"\xbf" + uint(0) + mp((uint(1), uint(2))) + b"\xff")),
+        CONWAY,
+    )
+    V["s2 valid: output inline datum non-minimal"] = (
+        tx(
+            body(
+                outputs=arr(
+                    mp(
+                        (uint(0), bs(ADDR)),
+                        (uint(1), uint(2_000_000)),
+                        (uint(2), arr(uint(1), tag(24, bs(DATUM_NONMIN)))),
+                    )
+                )
+            )
+        ),
+        CONWAY,
+    )
+    V["s2 valid: output script ref native non-minimal"] = (
+        tx(
+            body(
+                outputs=arr(
+                    mp(
+                        (uint(0), bs(ADDR)),
+                        (uint(1), uint(2_000_000)),
+                        (uint(3), tag(24, bs(arr(uint(0), SCRIPT_NONMIN)))),
+                    )
+                )
+            )
+        ),
+        CONWAY,
+    )
+    V["s2 valid: output map form keys out of order"] = (
+        tx(body(outputs=arr(mp((uint(1), uint(2_000_000)), (uint(0), bs(ADDR)))))),
+        CONWAY,
+    )
+    V["s2 valid: output legacy indefinite array"] = (
+        tx(body(outputs=arr(b"\x9f" + bs(ADDR) + uint(2_000_000) + b"\xff"))),
+        CONWAY,
+    )
+    V["s2 valid: output value with empty multiasset map"] = (
+        tx(body(outputs=arr(out(val=arr(uint(2_000_000), mp()))))),
+        CONWAY,
+    )
+    V["s2 valid: collateral return map form"] = (
+        tx(body((uint(16), mp((uint(0), bs(ADDR)), (uint(1), uint(5)))))),
+        CONWAY,
+    )
+    V["s2 tx as indefinite array"] = (
+        b"\x9f" + body() + wits() + TRUE + NULL + b"\xff",
+        CONWAY,
+    )
+
+    # Fix 7: sets, non-empty fields and required keys (Conway).
+    dup_in = (txin(), txin())
+    V["s2 inputs duplicated, untagged"] = (tx(body(inputs=arr(*dup_in))), CONWAY)
+    V["s2 collateral duplicated"] = (tx(body((uint(13), set258(*dup_in)))), CONWAY)
+    V["s2 reference inputs duplicated"] = (
+        tx(body((uint(18), set258(*dup_in)))),
+        CONWAY,
+    )
+    V["s2 required signers duplicated"] = (
+        tx(body((uint(14), set258(bs(PKH), bs(PKH))))),
+        CONWAY,
+    )
+    V["s2 collateral empty"] = (tx(body((uint(13), set258()))), CONWAY)
+    V["s2 required signers empty"] = (tx(body((uint(14), arr()))), CONWAY)
+    V["s2 reference inputs empty"] = (tx(body((uint(18), set258()))), CONWAY)
+    V["s2 certs empty"] = (tx(body((uint(4), set258()))), CONWAY)
+    V["s2 withdrawals empty"] = (tx(body((uint(5), mp()))), CONWAY)
+    V["s2 mint empty map"] = (tx(body((uint(9), mp()))), CONWAY)
+    V["s2 proposals empty"] = (tx(body((uint(20), set258()))), CONWAY)
+    V["s2 donation zero"] = (tx(body((uint(22), uint(0)))), CONWAY)
+    V["s2 voting procedures voter with no votes"] = (
+        tx(body((uint(19), mp((arr(uint(4), bs(PKH)), mp()))))),
+        CONWAY,
+    )
+    V["s2 body missing inputs"] = (
+        tx(mp((uint(1), arr(out())), (uint(2), uint(200_000)))),
+        CONWAY,
+    )
+    V["s2 body missing outputs"] = (
+        tx(mp((uint(0), set258(txin())), (uint(2), uint(200_000)))),
+        CONWAY,
+    )
+    V["s2 vkey witnesses empty"] = (tx(w=mp((uint(0), set258()))), CONWAY)
+    V["s2 native scripts empty"] = (tx(w=wits(None, (uint(1), arr()))), CONWAY)
+    V["s2 datums empty"] = (tx(w=wits(None, (uint(4), set258()))), CONWAY)
+    V["s2 redeemers empty map"] = (tx(w=wits(None, (uint(5), mp()))), CONWAY)
+    V["s2 redeemers empty list"] = (tx(w=wits(None, (uint(5), arr()))), CONWAY)
+    V["s2 plutus v2 scripts duplicated"] = (
+        tx(w=wits(None, (uint(6), set258(PLUTUS_V2, PLUTUS_V2)))),
+        CONWAY,
+    )
+    V["s2 plutus v1 scripts empty"] = (tx(w=wits(None, (uint(3), arr()))), CONWAY)
+    V["s2 valid: native scripts duplicated"] = (
+        tx(w=wits(None, (uint(1), set258(SCRIPT_SIG, SCRIPT_SIG)))),
+        CONWAY,
+    )
+    V["s2 valid: datums duplicated"] = (
+        tx(w=wits(None, (uint(4), set258(DATUM_NONMIN, DATUM_NONMIN)))),
+        CONWAY,
+    )
+    V["s2 redeemers map duplicate key"] = (
+        tx(
+            w=wits(
+                None,
+                (
+                    uint(5),
+                    mp(
+                        (arr(uint(0), uint(0)), arr(uint(0), arr(uint(1), uint(1)))),
+                        (arr(uint(0), uint(0)), arr(uint(1), arr(uint(1), uint(1)))),
+                    ),
+                ),
+            )
+        ),
+        CONWAY,
+    )
+    V["s2 witness set key 8"] = (tx(w=wits(None, (uint(8), arr(PLUTUS_V2)))), CONWAY)
+
+    # Fix 8: multi-asset values.
+    def ma(name: bytes, qty: bytes) -> bytes:
+        return mp((bs(POLICY), mp((bs(name), qty))))
+
+    V["s2 mint zero quantity"] = (tx(body((uint(9), ma(b"a", uint(0))))), CONWAY)
+    V["s2 mint empty inner map"] = (tx(body((uint(9), mp((bs(POLICY), mp()))))), CONWAY)
+    V["s2 mint asset name 33 bytes"] = (
+        tx(body((uint(9), ma(b"a" * 33, uint(1))))),
+        CONWAY,
+    )
+
+    # Fix 13: the same rules before version 9 (Babbage at its eraProtVerLow, 7).
+    bw = untagged_wits()
+    bin_ = arr(txin())
+    zero = arr(out(val=arr(uint(2_000_000), ma(b"a", uint(0)))))
+    empty_inner = arr(out(val=arr(uint(2_000_000), mp((bs(POLICY), mp())))))
+    V["s2 babbage baseline"] = (tx(body(inputs=bin_), bw), BABBAGE)
+    V["s2 babbage inputs duplicated"] = (tx(body(inputs=arr(*dup_in)), bw), BABBAGE)
+    V["s2 babbage inputs tagged set"] = (tx(body(), bw), BABBAGE)
+    V["s2 babbage vkey witnesses tagged set"] = (tx(body(inputs=bin_), wits()), BABBAGE)
+    V["s2 babbage multiasset zero quantity"] = (
+        tx(body(inputs=bin_, outputs=zero), bw),
+        BABBAGE,
+    )
+    V["s2 babbage multiasset empty inner map"] = (
+        tx(body(inputs=bin_, outputs=empty_inner), bw),
+        BABBAGE,
+    )
+    V["s2 babbage collateral empty"] = (
+        tx(body((uint(13), arr()), inputs=bin_), bw),
+        BABBAGE,
+    )
+    V["s2 babbage datums empty"] = (
+        tx(body(inputs=bin_), untagged_wits((uint(4), arr()))),
+        BABBAGE,
+    )
+    V["s2 babbage redeemers map form"] = (
+        tx(body(inputs=bin_), untagged_wits(redeemers())),
+        BABBAGE,
+    )
+    V["s2 babbage plutus scripts duplicated"] = (
+        tx(body(inputs=bin_), untagged_wits((uint(6), arr(PLUTUS_V2, PLUTUS_V2)))),
+        BABBAGE,
+    )
+    V["s2 babbage datums non-minimal"] = (
+        tx(body(inputs=bin_), untagged_wits((uint(4), arr(DATUM_NONMIN, DATUM_INT)))),
+        BABBAGE,
+    )
+    return V
+
+
+# --- independent CBOR item boundaries (for the expected hashes) --------------------
+
+
+def _head(b: bytes, i: int):
+    ib = b[i]
+    major, info = ib >> 5, ib & 31
+    i += 1
+    if info < 24:
+        return major, info, i
+    if info == 31:
+        return major, None, i
+    n = 1 << (info - 24)
+    return major, int.from_bytes(b[i : i + n], "big"), i + n
+
+
+def _end(b: bytes, i: int) -> int:
+    major, arg, i = _head(b, i)
+    if major in (0, 1, 7):
+        return i
+    if major in (2, 3):
+        if arg is None:
+            while b[i] != 0xFF:
+                i = _end(b, i)
+            return i + 1
+        return i + arg
+    if major == 6:
+        return _end(b, i)
+    n = arg if major == 4 or arg is None else 2 * arg
+    if arg is None:
+        while b[i] != 0xFF:
+            i = _end(b, i)
+        return i + 1
+    for _ in range(n):
+        i = _end(b, i)
+    return i
+
+
+def _items(b: bytes, i: int) -> list:
+    """Spans of the elements of the array at ``i`` (tags skipped)."""
+    major, arg, i = _head(b, i)
+    while major == 6:
+        major, arg, i = _head(b, i)
+    assert major == 4
+    out = []
+    while (arg is None and b[i] != 0xFF) or (arg is not None and len(out) < arg):
+        j = _end(b, i)
+        out.append((i, j))
+        i = j
+    return out
+
+
+def _entries(b: bytes, i: int) -> dict:
+    """uint key -> value span of the map at ``i``."""
+    major, arg, i = _head(b, i)
+    assert major == 5
+    out = {}
+    n = 0
+    while (arg is None and b[i] != 0xFF) or (arg is not None and n < arg):
+        km, kv, _ = _head(b, i)
+        k_end = _end(b, i)
+        v_end = _end(b, k_end)
+        out[kv if km == 0 else None] = (k_end, v_end)
+        i = v_end
+        n += 1
+    return out
+
+
+def expected_hashes(raw: bytes) -> dict:
+    """Hashes Haskell takes over original bytes, computed from the vector's bytes:
+    ``hashData`` of each witness datum (blake2b-256 of its bytes,
+    cardano-ledger-core ``Plutus/Data.hs:259-260``) and ``hashScript`` of each
+    native script witness (blake2b-224 of 0x00 and its bytes, ``Core.hs:615``)."""
+    from hashlib import blake2b
+
+    tx_items = _items(raw, 0)
+    wits = _entries(raw, tx_items[1][0])
+    out = {}
+    if 4 in wits:
+        out["datum_hashes"] = [
+            blake2b(raw[s:e], digest_size=32).hexdigest()
+            for s, e in _items(raw, wits[4][0])
+        ]
+        out["datums_cbor"] = raw[wits[4][0] : wits[4][1]].hex()
+    if 1 in wits:
+        out["native_script_hashes"] = [
+            blake2b(b"\x00" + raw[s:e], digest_size=28).hexdigest()
+            for s, e in _items(raw, wits[1][0])
+        ]
+    if 5 in wits:
+        out["redeemers_cbor"] = raw[wits[5][0] : wits[5][1]].hex()
+    out["witnesses_cbor"] = raw[tx_items[1][0] : tx_items[1][1]].hex()
+    if len(tx_items) > 3 and raw[tx_items[3][0]] != 0xF6:
+        out["auxdata_cbor"] = raw[tx_items[3][0] : tx_items[3][1]].hex()
+    return out
+
+
+def ask_oracle(requests: list) -> list:
+    """``requests`` are ``(kind, era, protocol version, bytes)``."""
     reqs = [
         json.dumps(
             {
                 "id": i,
                 "op": "decode",
-                "kind": "tx",
-                "era": "conway",
-                "protocol_version": PROTOCOL_VERSION,
+                "kind": kind,
+                "era": era,
+                "protocol_version": [pv, 0],
                 "cbor": r.hex(),
             }
         )
-        for i, r in enumerate(raw)
+        for i, (kind, era, pv, r) in enumerate(requests)
     ]
     p = subprocess.run(
         ["docker", "run", "--rm", "-i", ORACLE_IMAGE, "serve"],
@@ -870,11 +1239,11 @@ def ask_oracle(raw: list) -> list:
     )
     answers = {a["id"]: a for a in map(json.loads, p.stdout.splitlines())}
     out = []
-    for i in range(len(raw)):
+    for i in range(len(requests)):
         a = answers[i]
         if "hash_from_original_bytes" not in a:
             # The oracle could not answer (not a verdict): fail closed.
-            raise RuntimeError(f"oracle error on vector {i}: {a.get('error_text')}")
+            raise RuntimeError(f"oracle error on request {i}: {a.get('error_text')}")
         out.append(a)
     return out
 
@@ -891,28 +1260,50 @@ def oracle_version() -> dict:
 
 
 def build() -> dict:
-    V = vectors()
-    answers = ask_oracle(list(V.values()))
+    V = {
+        name: (raw, ("conway", PROTOCOL_VERSION[0])) for name, raw in vectors().items()
+    }
+    V.update(stage2_vectors())
+    answers = ask_oracle([("tx", era, pv, raw) for raw, (era, pv) in V.values()])
+    vectors_out = []
+    part_requests = []
+    for (name, (raw, (era, pv))), a in zip(V.items(), answers):
+        entry = {
+            "name": name,
+            "cbor": raw.hex(),
+            "haskell_ok": a["ok"],
+            "haskell_txid": a["hash_from_original_bytes"],
+            "haskell_error": a.get("error_text"),
+        }
+        if (era, pv) != ("conway", PROTOCOL_VERSION[0]):
+            entry["era"] = era
+            entry["protocol_version"] = pv
+        if a["ok"] and name.startswith("s2 "):
+            hashes = expected_hashes(raw)
+            for kind in ("witnesses", "auxdata"):
+                if f"{kind}_cbor" in hashes:
+                    part = bytes.fromhex(hashes.pop(f"{kind}_cbor"))
+                    part_requests.append((entry, kind, (kind, era, pv, part)))
+            entry.update(hashes)
+        vectors_out.append(entry)
+    if part_requests:
+        part_answers = ask_oracle([r for _, _, r in part_requests])
+        for (entry, kind, _), a in zip(part_requests, part_answers):
+            if not a["ok"]:
+                raise RuntimeError(f"{entry['name']}: Haskell rejects the {kind}")
+            entry[f"haskell_{kind}_hash"] = a["hash_from_original_bytes"]
     return {
         "oracle": {
             "description": (
                 "vibe-node ledger oracle (infra/ledger-oracle), linked against the "
-                "cardano-node 11.2.4 library set; op decode, kind tx, era conway "
-                "(decodeFullAnnotator of Tx TopTx ConwayEra)"
+                "cardano-node 11.2.4 library set; op decode, kind tx (decodeFullAnnotator "
+                "of Tx TopTx era), and kinds witnesses and auxdata for the parts of the "
+                "stage-2 vectors; era conway unless a vector names another"
             ),
             "protocol_version": PROTOCOL_VERSION,
             "version": oracle_version(),
         },
-        "vectors": [
-            {
-                "name": name,
-                "cbor": raw.hex(),
-                "haskell_ok": a["ok"],
-                "haskell_txid": a["hash_from_original_bytes"],
-                "haskell_error": a.get("error_text"),
-            }
-            for (name, raw), a in zip(V.items(), answers)
-        ],
+        "vectors": vectors_out,
     }
 
 

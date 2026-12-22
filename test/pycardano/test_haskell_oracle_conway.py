@@ -6,9 +6,12 @@ recorded from the cardano-node 11.2.4 ledger libraries (see
 gen_conway_tx_vectors.py next to the JSON). The answers are frozen, so these
 tests need neither Docker nor the oracle.
 
-For every vector pycardano must accept exactly when Haskell accepts. For every
-vector Haskell accepts, the tx id pycardano computes must equal Haskell's tx id
-(blake2b-256 of the original body bytes).
+For every vector pycardano must accept exactly when Haskell accepts, decoding at
+the vector's protocol version. For every vector Haskell accepts, the tx id
+pycardano computes must equal Haskell's tx id (blake2b-256 of the original body
+bytes), the transaction must re-encode byte for byte, and for the stage-2 vectors
+the witness set, auxiliary data, datum and native script hashes must be the ones
+Haskell takes over the original bytes.
 
 Rows pycardano still gets wrong are listed below with the number of the fix
 that resolves them, from the ranked list in the vibe-node pycardano audit
@@ -17,11 +20,14 @@ passes, the xfail fails, and the row must be removed from the list.
 """
 
 import json
+from hashlib import blake2b
 from pathlib import Path
 
 import pytest
 
 from pycardano import Transaction
+from pycardano.plutus import datum_hash
+from pycardano.serialization import dumps
 
 VECTORS_FILE = (
     Path(__file__).parent.parent
@@ -39,33 +45,25 @@ VECTORS = json.loads(VECTORS_FILE.read_text())["vectors"]
 
 PENDING_VERDICT = {
     "valid: proposal new constitution": 3,
-    "inputs duplicated in set": 7,
     "output pointer addr slot 2^40": 9,
     "output pointer addr dangling varint": 9,
-    "output multiasset zero qty": 8,
-    "output multiasset empty inner map": 8,
     "withdrawal reward addr 28 bytes": 9,
-    "body missing fee": 7,
     "pool reg margin 3/2 (> 1)": 10,
-    "certs duplicated in set": 7,
     "proposal anchor url 129 bytes": 10,
     "proposal HardFork to PV 11.0": 3,
-    "voting procedures empty map": 7,
 }
-PENDING_TXID = {
-    "valid: output map form with datum hash": 1,
-    "txin index non-minimal uint (190000)": 1,
-    "output map form, addr+value only": 1,
-    "fee non-minimal uint (1a000000c8)": 1,
-    "body indefinite-length map": 1,
-    "body keys out of order": 1,
-    "outputs indefinite array": 1,
-}
+PENDING_TXID: dict = {}
+
+# Haskell accepts, pycardano refuses, and the refusal is kept on purpose for now:
+# pycardano's decoder rejects every map with a repeated key (feat/cbor2-indefinite),
+# while Haskell's redeemer map decoder keeps the last entry for a repeated key
+# (``Map.fromList``, cardano-ledger-alonzo ``TxWits.hs:588-595``).
+KNOWN_DIVERGENCE = {"s2 redeemers map duplicate key"}
 
 
-def _params(pending):
+def _params(pending, rows=None):
     out = []
-    for v in VECTORS:
+    for v in VECTORS if rows is None else rows:
         marks = []
         if v["name"] in pending:
             marks.append(
@@ -73,18 +71,26 @@ def _params(pending):
                     strict=True, reason=f"audit fix #{pending[v['name']]}"
                 )
             )
+        if v["name"] in KNOWN_DIVERGENCE:
+            marks.append(
+                pytest.mark.xfail(strict=True, reason="repeated map keys stay refused")
+            )
         out.append(pytest.param(v, id=v["name"], marks=marks))
     return out
 
 
 def _decode(v):
-    return Transaction.from_cbor(bytes.fromhex(v["cbor"]))
+    # Vectors without a version were decoded by Haskell at protocol version 10.
+    return Transaction.from_cbor(
+        bytes.fromhex(v["cbor"]), protocol_version=v.get("protocol_version", 10)
+    )
 
 
 def test_pending_rows_exist():
     names = {v["name"] for v in VECTORS}
     assert set(PENDING_VERDICT) <= names
     assert set(PENDING_TXID) <= names
+    assert KNOWN_DIVERGENCE <= names
 
 
 @pytest.mark.parametrize("vector", _params(PENDING_VERDICT))
@@ -96,10 +102,80 @@ def test_decode_verdict_matches_haskell(vector):
             _decode(vector)
 
 
-@pytest.mark.parametrize(
-    "vector", [p for p in _params(PENDING_TXID) if p.values[0]["haskell_ok"]]
-)
+ACCEPTED = [
+    v
+    for v in VECTORS
+    if v["haskell_ok"]
+    and v["name"] not in PENDING_VERDICT
+    and v["name"] not in KNOWN_DIVERGENCE
+]
+
+
+@pytest.mark.parametrize("vector", _params(PENDING_TXID, ACCEPTED))
 def test_tx_id_matches_haskell(vector):
-    if vector["name"] in PENDING_VERDICT:
-        pytest.skip("pycardano does not decode this valid transaction yet")
     assert str(_decode(vector).id) == vector["haskell_txid"]
+
+
+@pytest.mark.parametrize("vector", _params({}, ACCEPTED))
+def test_accepted_tx_reencodes_byte_for_byte(vector):
+    # Every part of a decoded transaction keeps its original bytes, so encoding it
+    # again gives back the input exactly.
+    raw = bytes.fromhex(vector["cbor"])
+    tx = _decode(vector)
+    if raw[0] == 0x9F:
+        # A transaction is not memoized in Haskell either: it encodes as a definite
+        # array of its (memoized) parts (``toCBORForMempoolSubmission``,
+        # cardano-ledger-alonzo ``Tx.hs:540-564``).
+        raw = b"\x84" + raw[1:-1]
+    assert tx.to_cbor() == raw
+    body = tx.transaction_body
+    assert body.original_cbor is not None
+    assert body.to_cbor() == body.original_cbor
+
+
+WITH_PARTS = [v for v in ACCEPTED if "haskell_witnesses_hash" in v]
+
+
+@pytest.mark.parametrize("vector", _params({}, WITH_PARTS))
+def test_witness_set_hash_matches_haskell(vector):
+    wits = _decode(vector).transaction_witness_set
+    assert blake2b(wits.to_cbor(), digest_size=32).hexdigest() == (
+        vector["haskell_witnesses_hash"]
+    )
+
+
+@pytest.mark.parametrize(
+    "vector", _params({}, [v for v in WITH_PARTS if "haskell_auxdata_hash" in v])
+)
+def test_auxiliary_data_hash_matches_haskell(vector):
+    aux = _decode(vector).auxiliary_data
+    assert str(aux.hash()) == vector["haskell_auxdata_hash"]
+
+
+@pytest.mark.parametrize(
+    "vector", _params({}, [v for v in WITH_PARTS if "datum_hashes" in v])
+)
+def test_datum_hashes_over_original_bytes(vector):
+    wits = _decode(vector).transaction_witness_set
+    # Duplicated datums collapse into one, as in Haskell's ``TxDats`` map.
+    expected = list(dict.fromkeys(vector["datum_hashes"]))
+    assert [str(datum_hash(d)) for d in wits.plutus_data] == expected
+    # The datums enter the script integrity hash as their original bytes.
+    assert dumps(wits.plutus_data) == bytes.fromhex(vector["datums_cbor"])
+
+
+@pytest.mark.parametrize(
+    "vector", _params({}, [v for v in WITH_PARTS if "native_script_hashes" in v])
+)
+def test_native_script_hashes_over_original_bytes(vector):
+    wits = _decode(vector).transaction_witness_set
+    expected = list(dict.fromkeys(vector["native_script_hashes"]))
+    assert [str(s.hash()) for s in wits.native_scripts] == expected
+
+
+@pytest.mark.parametrize(
+    "vector", _params({}, [v for v in WITH_PARTS if "redeemers_cbor" in v])
+)
+def test_redeemers_keep_original_bytes(vector):
+    wits = _decode(vector).transaction_witness_set
+    assert dumps(wits.redeemer) == bytes.fromhex(vector["redeemers_cbor"])

@@ -10,6 +10,7 @@ from nacl.signing import SigningKey as NACLSigningKey
 from typeguard import TypeCheckError
 
 from pycardano import ParameterChangeAction
+from pycardano._strict import decode_context
 from pycardano.address import Address
 from pycardano.exception import (
     DeserializeException,
@@ -203,6 +204,9 @@ def make_transaction_body():
     output1 = TransactionOutput(addr, 100000000000)
     output2 = TransactionOutput(addr, 799999834103)
     fee = 165897
+    # Empty collateral and required signers: a pre-Conway body. Haskell's Conway
+    # decoder refuses empty fields, so these bodies are decoded at Babbage's protocol
+    # version (7) below.
     tx_body = TransactionBody(
         inputs=[tx_in],
         outputs=[output1, output2],
@@ -211,6 +215,9 @@ def make_transaction_body():
         required_signers=[],
     )
     return tx_body
+
+
+BABBAGE = 7
 
 
 def test_transaction_body():
@@ -222,7 +229,9 @@ def test_transaction_body():
         "0000174876e80082581d60f6532850e1bccee9c72a9113ad98bcc5dbb30d2ac960262444f6e"
         "5f41b000000ba43b4b7f7021a000288090d800e80"
     )
-    check_two_way_cbor(tx_body)
+    check_two_way_cbor(tx_body, protocol_version=BABBAGE)
+    with pytest.raises(DeserializeException, match="Collateral Inputs"):
+        TransactionBody.from_cbor(tx_body.to_cbor())
 
 
 def test_full_tx():
@@ -243,9 +252,9 @@ def test_full_tx():
         "7277656176656a3c6f7074696f6e616c3e6568747470736a3c6f7074696f6e616c3e64697066736a3c7265717569726564"
         "3e646e616d656a3c72657175697265643e667368613235366a3c72657175697265643e64747970656a3c72657175697265643e"
     )
-    tx = Transaction.from_cbor(tx_cbor)
+    tx = Transaction.from_cbor(tx_cbor, protocol_version=BABBAGE)
     tx.__repr__()
-    check_two_way_cbor(tx)
+    check_two_way_cbor(tx, protocol_version=BABBAGE)
 
 
 def test_transaction():
@@ -265,7 +274,7 @@ def test_transaction():
     )
     vk_witness = [VerificationKeyWitness(vk, signature)]
     signed_tx = Transaction(tx_body, TransactionWitnessSet(vkey_witnesses=vk_witness))
-    check_two_way_cbor(signed_tx)
+    check_two_way_cbor(signed_tx, protocol_version=BABBAGE)
     expected_tx_id = TransactionId.from_primitive(
         "4b5b9ed087b596150f8c95f14de821ab066ddb74f00919228acf33b85d9ca6ca"
     )
@@ -291,13 +300,14 @@ def test_transaction_save_load():
         "7277656176656a3c6f7074696f6e616c3e6568747470736a3c6f7074696f6e616c3e64697066736a3c7265717569726564"
         "3e646e616d656a3c72657175697265643e667368613235366a3c72657175697265643e64747970656a3c72657175697265643e"
     )
-    tx = Transaction.from_cbor(tx_cbor)
+    tx = Transaction.from_cbor(tx_cbor, protocol_version=BABBAGE)
 
     with tempfile.NamedTemporaryFile(delete=False) as f:
         tmp_path = f.name
     try:
         tx.save(tmp_path)
-        loaded_tx = Transaction.load(tmp_path)
+        with decode_context(BABBAGE):
+            loaded_tx = Transaction.load(tmp_path)
         assert tx == loaded_tx
     finally:
         os.unlink(tmp_path)
@@ -499,7 +509,7 @@ def test_datum_witness():
         tx_body,
         TransactionWitnessSet(vkey_witnesses=None, plutus_data=[TestDatum(1, b"test")]),
     )
-    restored_tx = Transaction.from_cbor(signed_tx.to_cbor())
+    restored_tx = Transaction.from_cbor(signed_tx.to_cbor(), protocol_version=BABBAGE)
 
     assert signed_tx.to_cbor_hex() == restored_tx.to_cbor_hex()
 

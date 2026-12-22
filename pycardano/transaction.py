@@ -15,12 +15,15 @@ from pycardano._strict import (
     check_arity,
     check_bytes,
     check_tag,
+    decoding_cbor,
+    decoding_protocol_version,
     int64,
     word16,
     word64,
     word_hook,
 )
 from pycardano.address import Address
+from pycardano.cbor import FrozenDict
 from pycardano.certificate import Certificate
 from pycardano.exception import DeserializeException, InvalidDataException
 from pycardano.governance import ProposalProcedure, VotingProcedures
@@ -39,8 +42,11 @@ from pycardano.nativescript import NativeScript
 from pycardano.network import Network
 from pycardano.plutus import Datum, PlutusScript, RawPlutusData
 from pycardano.serialization import (
+    OSET,
+    SET,
     ArrayCBORSerializable,
     CBORSerializable,
+    CBORSpans,
     DictBase,
     DictCBORSerializable,
     IndefiniteList,
@@ -53,6 +59,9 @@ from pycardano.serialization import (
     limit_primitive_type,
     list_hook,
     loads,
+    non_empty_hook,
+    set_field_hook,
+    set_memo,
 )
 from pycardano.types import typechecked
 from pycardano.witness import TransactionWitnessSet
@@ -209,9 +218,14 @@ class Asset(DictCBORSerializable):
     @limit_primitive_type(dict)
     def from_primitive(cls: Type[DictBase], value: dict) -> DictBase:
         res = super().from_primitive(value)
-        # pop zero values
+        # ``decodeMultiAsset`` (cardano-ledger-mary ``Value.hs:331-352``): from
+        # version 9 a zero quantity is refused ("MultiAsset cannot contain zeros");
+        # before, zero quantities are pruned (``pruneZeroMultiAsset``).
+        refuse = decoding_cbor() and decoding_protocol_version() >= 9
         for n, v in list(res.items()):
             if v == 0:
+                if refuse:
+                    raise DeserializeException("MultiAsset cannot contain zeros")
                 res.pop(n)
         return res
 
@@ -337,9 +351,14 @@ class MultiAsset(DictCBORSerializable):
     @limit_primitive_type(dict)
     def from_primitive(cls: Type[DictBase], value: dict) -> DictBase:
         res = super().from_primitive(value)
-        # pop empty values
+        # ``decodeMultiAsset`` (``Value.hs:331-352``): from version 9 an empty asset
+        # map under a policy is refused ("Empty Assets are not allowed"); before, it
+        # is pruned. The outer map may be empty until version 12.
+        refuse = decoding_cbor() and decoding_protocol_version() >= 9
         for n, v in list(res.items()):
             if not v:
+                if refuse:
+                    raise DeserializeException("Empty Assets are not allowed")
                 res.pop(n)
         return res
 
@@ -499,11 +518,18 @@ class _DatumOption(ArrayCBORSerializable):
         elif kind == 1:
             if not (isinstance(values[1], CBORTag) and values[1].tag == 24):
                 raise DeserializeException("Inline datum must be tag 24 bytes")
-            v = loads(check_bytes("Inline datum", values[1].value))
-            if isinstance(v, CBORTag):
-                return _DatumOption(RawPlutusData.from_primitive(v))
-            else:
+            inline = check_bytes("Inline datum", values[1].value)
+            v = loads(inline)
+            if not isinstance(v, CBORTag):
                 return _DatumOption(v)
+            datum = RawPlutusData.from_primitive(v)
+            if decoding_cbor():
+                # Haskell keeps an inline datum as the bytes inside the tag 24
+                # (``BinaryData``, cardano-ledger-core ``Plutus/Data.hs``). A datum
+                # that is a constructor keeps them too; the output that holds an inline
+                # datum of any shape keeps its own original bytes.
+                set_memo(datum, inline, 0, len(inline))
+            return _DatumOption(datum)
         raise DeserializeException(f"Invalid datum option type {kind}")
 
 
@@ -520,9 +546,14 @@ class _ScriptRef(CBORSerializable):
     ) -> _ScriptRef:
         if not (isinstance(value, CBORTag) and value.tag == 24):
             raise DeserializeException("Script reference must be tag 24 bytes")
-        return cls(
-            _Script.from_primitive(loads(check_bytes("Script reference", value.value)))
-        )
+        inner = check_bytes("Script reference", value.value)
+        script = _Script.from_primitive(loads(inner))
+        if decoding_cbor() and isinstance(script.script, NativeScript):
+            # A native script is hashed over its original bytes (``Timelock`` is
+            # ``MemoBytes``, cardano-ledger-allegra ``Scripts.hs:267``).
+            start, end = CBORSpans(inner).items(0)[1]
+            script.script._attach_cbor_memo(inner, start, end)
+        return cls(script)
 
 
 def _decode_amount(value: Any) -> Union[int, Value]:
@@ -571,6 +602,19 @@ class _TransactionOutputLegacy(ArrayCBORSerializable):
 
 @dataclass(repr=False)
 class TransactionOutput(CBORSerializable):
+    """A transaction output, in the array (legacy) or map (post-Alonzo) form.
+
+    A decoded output keeps the form it arrived in (``post_alonzo``) and its original
+    bytes, so that it re-encodes byte for byte. Haskell itself re-encodes an output
+    without a datum or script as an array (``encCBOR`` of ``BabbageTxOut``,
+    cardano-ledger-babbage ``TxOut.hs:514-519``), but it never re-encodes one that is
+    part of a transaction: the body keeps its original bytes, and an output's size in
+    the ledger rules is taken from its original bytes (``Sized``, ``ctbrOutputs``,
+    cardano-ledger-conway ``TxBody.hs:129``).
+    """
+
+    _MEMOIZE = True
+
     address: Address
 
     amount: Union[Value]
@@ -628,18 +672,24 @@ class TransactionOutput(CBORSerializable):
         value: List[Primitive],
         type_args: Optional[tuple] = None,
     ) -> TransactionOutput:
-        if isinstance(value, list):
+        # The legacy form is an array, definite or indefinite (``oldTxOut``,
+        # cardano-ledger-babbage ``TxOut.hs:563-588``).
+        if isinstance(value, (list, tuple, IndefiniteList)):
             output = _TransactionOutputLegacy.from_primitive(value)
             return cls(output.address, output.amount, datum_hash=output.datum_hash)
         else:
             output = _TransactionOutputPostAlonzo.from_primitive(value)
             datum = output.datum.datum if output.datum else None
+            # The map form is kept: an output with only an address and a value, or
+            # with only a datum hash, sets ``post_alonzo`` so that it re-encodes as a
+            # map, as it arrived. One with an inline datum or a script is a map anyway.
             if isinstance(datum, DatumHash):
                 return cls(
                     output.address,
                     output.amount,
                     datum_hash=datum,
                     script=output.script,
+                    post_alonzo=output.script is None,
                 )
             else:
                 return cls(
@@ -647,6 +697,7 @@ class TransactionOutput(CBORSerializable):
                     output.amount,
                     datum=datum,
                     script=output.script,
+                    post_alonzo=datum is None and output.script is None,
                 )
 
 
@@ -688,11 +739,59 @@ def _decode_withdrawals(value: Any) -> Withdrawals:
     return withdrawals
 
 
+_TxInSet = Union[List[TransactionInput], OrderedSet[TransactionInput]]
+_NonEmptyTxInSet = Optional[
+    Union[List[TransactionInput], NonEmptyOrderedSet[TransactionInput]]
+]
+
+
+def _decode_voting_procedures(value: Any) -> VotingProcedures:
+    procedures = VotingProcedures.from_primitive(value)
+    if decoding_cbor():
+        # The voter map must not be empty (``ConwayTxBodyRaw`` guard on key 19,
+        # cardano-ledger-conway ``TxBody.hs:251-256``), and neither may the votes of
+        # a voter (``DecCBOR (VotingProcedures era)``, ``Governance/Procedures.hs:447-455``).
+        if not len(procedures):
+            raise DeserializeException(
+                "TxBody: 'VotingProcedures' must be non-empty when supplied"
+            )
+        for voter, votes in procedures.items():
+            if not len(votes):
+                raise DeserializeException(
+                    f"VotingProcedures require votes, but Voter: {voter} didn't have any"
+                )
+    return procedures
+
+
+def _decode_donation(value: Any) -> int:
+    donation = word64(value, "Donation")
+    if decoding_cbor() and donation == 0:
+        # ``decodePositiveCoin`` (``TxBody.hs:260-263``).
+        raise DeserializeException("TxBody: 'Treasury Donation' must be non-zero")
+    return donation
+
+
 @dataclass(repr=False)
 class TransactionBody(MapCBORSerializable):
-    inputs: Union[List[TransactionInput], OrderedSet[TransactionInput]] = field(
+    """A transaction body (Conway ``ConwayTxBodyRaw``, cardano-ledger-conway
+    ``TxBody.hs:186-269``).
+
+    A decoded body keeps its original bytes (``MemoBytes``, ``TxBody.hs:322``): its
+    hash, and so the transaction id, is taken over them (``txIdTxBody``,
+    cardano-ledger-core ``Core.hs:674-675``).
+
+    On the CBOR decode path the keys 0 (inputs), 1 (outputs) and 2 (fee) are
+    required, set fields follow ``decodeSet``/``OSet``, and from protocol version 9
+    the Conway guards apply: certificates, withdrawals, mint, collateral inputs,
+    required signers, reference inputs, voting procedures and proposal procedures
+    must not be empty when present, and a donation must not be zero.
+    """
+
+    _MEMOIZE = True
+
+    inputs: _TxInSet = field(
         default_factory=OrderedSet,
-        metadata={"key": 0},
+        metadata={"key": 0, "object_hook": set_field_hook("inputs", _TxInSet, SET)},
     )
 
     outputs: List[TransactionOutput] = field(
@@ -716,6 +815,12 @@ class TransactionBody(MapCBORSerializable):
         metadata={
             "key": 4,
             "optional": True,
+            "object_hook": set_field_hook(
+                "TxBody: 'Certificates'",
+                Optional[Union[List[Certificate], NonEmptyOrderedSet[Certificate]]],
+                OSET,
+                non_empty=True,
+            ),
         },
     )
 
@@ -724,7 +829,9 @@ class TransactionBody(MapCBORSerializable):
         metadata={
             "key": 5,
             "optional": True,
-            "object_hook": lambda v: _decode_withdrawals(v),
+            "object_hook": non_empty_hook(
+                "TxBody: 'Withdrawals'", lambda v: _decode_withdrawals(v)
+            ),
         },
     )
 
@@ -744,7 +851,12 @@ class TransactionBody(MapCBORSerializable):
     )
 
     mint: Optional[MultiAsset] = field(
-        default=None, metadata={"key": 9, "optional": True, "object_hook": _decode_mint}
+        default=None,
+        metadata={
+            "key": 9,
+            "optional": True,
+            "object_hook": non_empty_hook("TxBody: 'Mint'", _decode_mint),
+        },
     )
 
     script_data_hash: Optional[ScriptDataHash] = field(
@@ -758,6 +870,9 @@ class TransactionBody(MapCBORSerializable):
         metadata={
             "key": 13,
             "optional": True,
+            "object_hook": set_field_hook(
+                "TxBody: 'Collateral Inputs'", _NonEmptyTxInSet, SET, non_empty=True
+            ),
         },
     )
 
@@ -768,6 +883,17 @@ class TransactionBody(MapCBORSerializable):
         metadata={
             "key": 14,
             "optional": True,
+            "object_hook": set_field_hook(
+                "TxBody: 'Required Signer Hashes'",
+                Optional[
+                    Union[
+                        List[VerificationKeyHash],
+                        NonEmptyOrderedSet[VerificationKeyHash],
+                    ]
+                ],
+                SET,
+                non_empty=True,
+            ),
         },
     )
 
@@ -795,15 +921,33 @@ class TransactionBody(MapCBORSerializable):
         metadata={
             "key": 18,
             "optional": True,
+            "object_hook": set_field_hook(
+                "TxBody: 'Reference Inputs'", _NonEmptyTxInSet, SET, non_empty=True
+            ),
         },
     )
 
     voting_procedures: Optional[VotingProcedures] = field(
-        default=None, metadata={"key": 19, "optional": True}
+        default=None,
+        metadata={
+            "key": 19,
+            "optional": True,
+            "object_hook": _decode_voting_procedures,
+        },
     )
 
     proposal_procedures: Optional[NonEmptyOrderedSet[ProposalProcedure]] = field(
-        default=None, metadata={"key": 20, "optional": True}
+        default=None,
+        metadata={
+            "key": 20,
+            "optional": True,
+            "object_hook": set_field_hook(
+                "TxBody: 'ProposalProcedures'",
+                Optional[NonEmptyOrderedSet[ProposalProcedure]],
+                OSET,
+                non_empty=True,
+            ),
+        },
     )
 
     current_treasury_value: Optional[int] = field(
@@ -820,9 +964,36 @@ class TransactionBody(MapCBORSerializable):
         metadata={
             "key": 22,
             "optional": True,
-            "object_hook": word_hook(word64, "Donation"),
+            "object_hook": _decode_donation,
         },
     )
+
+    @classmethod
+    @limit_primitive_type(dict, FrozenDict)
+    def from_primitive(
+        cls: Type[TransactionBody], values: Union[dict, FrozenDict]
+    ) -> TransactionBody:
+        if decoding_cbor():
+            # ``SparseKeyed "TxBodyRaw"`` with required fields 0, 1 and 2
+            # (``TxBody.hs:264-269``): a body without one of them does not decode.
+            for key, name in _REQUIRED_BODY_KEYS:
+                if key not in values:
+                    raise DeserializeException(
+                        f"TxBodyRaw: required field {key} ({name}) is missing"
+                    )
+        return super(TransactionBody, cls).from_primitive(values)
+
+    def _attach_cbor_memo(
+        self, data: bytes, start: int, end: int, spans: Optional[CBORSpans] = None
+    ) -> None:
+        set_memo(self, data, start, end)
+        spans = spans or CBORSpans(data)
+        for key, value_start, value_end in spans.entries(start):
+            if key == 1:
+                for output, (s, e) in zip(self.outputs, spans.items(value_start)):
+                    set_memo(output, data, s, e)
+            elif key == 16 and self.collateral_return is not None:
+                set_memo(self.collateral_return, data, value_start, value_end)
 
     def validate(self):
         if (
@@ -841,8 +1012,18 @@ class TransactionBody(MapCBORSerializable):
         return TransactionId(self.hash())
 
 
+_REQUIRED_BODY_KEYS = ((0, "inputs"), (1, "outputs"), (2, "fee"))
+
+
 @dataclass(repr=False)
 class Transaction(ArrayCBORSerializable):
+    """A transaction: ``[body, witness set, is valid, auxiliary data]``.
+
+    A decoded transaction is not memoized itself (``AlonzoTx`` is not ``MemoBytes``),
+    but its body, witness set and auxiliary data are, so its id and every hash in it
+    are taken over the original bytes.
+    """
+
     transaction_body: TransactionBody
 
     transaction_witness_set: TransactionWitnessSet
@@ -866,3 +1047,13 @@ class Transaction(ArrayCBORSerializable):
     @property
     def id(self) -> TransactionId:
         return self.transaction_body.id
+
+    def _attach_cbor_memo(
+        self, data: bytes, start: int, end: int, spans: Optional[CBORSpans] = None
+    ) -> None:
+        spans = spans or CBORSpans(data)
+        items = spans.items(start)
+        self.transaction_body._attach_cbor_memo(data, *items[0], spans)
+        self.transaction_witness_set._attach_cbor_memo(data, *items[1], spans)
+        if len(items) > 3 and self.auxiliary_data is not None:
+            self.auxiliary_data._attach_cbor_memo(data, *items[3], spans)

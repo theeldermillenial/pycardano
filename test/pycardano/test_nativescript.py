@@ -110,7 +110,8 @@ def test_full_tx():
         "c3dd18dc621f5594c5ba825d9a8883c66278200581c835600a2be276a18a4bebf0225d728f090f724f4c0acd591d066fa6ff5f6"
     )
 
-    tx = Transaction.from_cbor(cbor)
+    # Empty collateral and required signers: a pre-Conway (Babbage, version 7) body.
+    tx = Transaction.from_cbor(cbor, protocol_version=7)
 
     vk1 = VerificationKey.from_cbor(
         "58206443a101bdb948366fc87369336224595d36d8b0eee5602cba8b81a024e58473"
