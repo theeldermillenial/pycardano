@@ -26,6 +26,7 @@ from pycardano.serialization import (
     ByteString,
     CBORSerializable,
     DictCBORSerializable,
+    DuplicateKeyMap,
     IndefiniteList,
     Primitive,
     RawCBOR,
@@ -684,7 +685,7 @@ class PlutusData(ArrayCBORSerializable):
                 return {"bytes": obj.value.hex()}
             elif isinstance(obj, IndefiniteList) or isinstance(obj, list):
                 return {"list": [_dfs(item) for item in obj]}
-            elif isinstance(obj, dict):
+            elif isinstance(obj, (dict, DuplicateKeyMap)):
                 return {"map": [{"v": _dfs(v), "k": _dfs(k)} for k, v in obj.items()]}
             elif isinstance(obj, PlutusData):
                 return {
@@ -846,7 +847,19 @@ class PlutusData(ArrayCBORSerializable):
 
 # A Plutus ``List`` arrives as a definite or an indefinite array; both are data
 # (cardano-ledger-core ``Plutus/Data.hs``, ``decodeData`` via plutus-core).
-RawDatum = Union[PlutusData, dict, int, bytes, list, IndefiniteList, RawCBOR, CBORTag]
+# A map with a repeated key is a DuplicateKeyMap: Data's map is a list of pairs and
+# keeps every one (plutus-core ``PlutusCore/Data.hs`` ``decodeMap``).
+RawDatum = Union[
+    PlutusData,
+    dict,
+    DuplicateKeyMap,
+    int,
+    bytes,
+    list,
+    IndefiniteList,
+    RawCBOR,
+    CBORTag,
+]
 
 
 @dataclass(repr=True)
@@ -868,6 +881,10 @@ class RawPlutusData(CBORSerializable):
                 return IndefiniteList([_dfs(item) for item in obj])
             elif isinstance(obj, dict):
                 return {_dfs(k): _dfs(v) for k, v in obj.items()}
+            elif isinstance(obj, DuplicateKeyMap):
+                return DuplicateKeyMap(
+                    [(_dfs(k), _dfs(v)) for k, v in obj.items()], obj.indefinite
+                )
             elif isinstance(obj, CBORTag) and isinstance(obj.value, list) and obj.value:
                 if obj.tag != 102:
                     value = IndefiniteList([_dfs(item) for item in obj.value])
@@ -895,7 +912,7 @@ class RawPlutusData(CBORSerializable):
                 return {"bytes": obj.value.hex()}
             elif isinstance(obj, (IndefiniteList, list, tuple)):
                 return {"list": [_dfs(item) for item in obj]}
-            elif isinstance(obj, (dict, FrozenDict)):
+            elif isinstance(obj, (dict, FrozenDict, DuplicateKeyMap)):
                 return {"map": [{"v": _dfs(v), "k": _dfs(k)} for k, v in obj.items()]}
             elif isinstance(obj, CBORTag):
                 constructor, fields = get_constructor_id_and_fields(obj)
@@ -920,7 +937,15 @@ class RawPlutusData(CBORSerializable):
 
     @classmethod
     @limit_primitive_type(
-        PlutusData, dict, int, bytes, list, IndefiniteList, RawCBOR, CBORTag
+        PlutusData,
+        dict,
+        DuplicateKeyMap,
+        int,
+        bytes,
+        list,
+        IndefiniteList,
+        RawCBOR,
+        CBORTag,
     )  # equal to RawDatum parameter list
     def from_primitive(cls: Type[RawPlutusData], value: RawDatum) -> RawPlutusData:
         def _normalize(obj):
@@ -996,7 +1021,16 @@ class RawPlutusData(CBORSerializable):
         return self.__class__.from_cbor(self.to_cbor_hex())
 
 
-Datum = Union[PlutusData, dict, int, bytes, IndefiniteList, RawCBOR, RawPlutusData]
+Datum = Union[
+    PlutusData,
+    dict,
+    DuplicateKeyMap,
+    int,
+    bytes,
+    IndefiniteList,
+    RawCBOR,
+    RawPlutusData,
+]
 """Plutus Datum type. A Union type that contains all valid datum types."""
 
 
@@ -1131,6 +1165,12 @@ class RedeemerMap(DictCBORSerializable):
     KEY_TYPE = RedeemerKey
 
     VALUE_TYPE = RedeemerValue
+
+    @classmethod
+    def _resolve_duplicate_keys(cls, value: DuplicateKeyMap) -> dict:
+        # ``RedeemersRaw . Map.fromList``: the last entry of a repeated key wins, at
+        # every protocol version (cardano-ledger-alonzo ``TxWits.hs:588-595``).
+        return value.last_wins()
 
 
 Redeemers = Union[List[Redeemer], RedeemerMap]

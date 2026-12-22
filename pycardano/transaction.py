@@ -50,6 +50,7 @@ from pycardano.serialization import (
     CBORSpans,
     DictBase,
     DictCBORSerializable,
+    DuplicateKeyMap,
     IndefiniteList,
     MapCBORSerializable,
     NonEmptyOrderedSet,
@@ -216,7 +217,7 @@ class Asset(DictCBORSerializable):
         return self >= other and self != other
 
     @classmethod
-    @limit_primitive_type(dict)
+    @limit_primitive_type(dict, DuplicateKeyMap)
     def from_primitive(cls: Type[DictBase], value: dict) -> DictBase:
         res = super().from_primitive(value)
         # ``decodeMultiAsset`` (cardano-ledger-mary ``Value.hs:331-352``): from
@@ -349,7 +350,7 @@ class MultiAsset(DictCBORSerializable):
         return count
 
     @classmethod
-    @limit_primitive_type(dict)
+    @limit_primitive_type(dict, DuplicateKeyMap)
     def from_primitive(cls: Type[DictBase], value: dict) -> DictBase:
         res = super().from_primitive(value)
         # ``decodeMultiAsset`` (``Value.hs:331-352``): from version 9 an empty asset
@@ -974,7 +975,7 @@ class TransactionBody(MapCBORSerializable):
     )
 
     @classmethod
-    @limit_primitive_type(dict, FrozenDict)
+    @limit_primitive_type(dict, FrozenDict, DuplicateKeyMap)
     def from_primitive(
         cls: Type[TransactionBody], values: Union[dict, FrozenDict]
     ) -> TransactionBody:

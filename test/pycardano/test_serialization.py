@@ -1,5 +1,6 @@
 import json
 import os
+import pickle
 import tempfile
 from collections import UserList, defaultdict, deque
 from copy import deepcopy
@@ -51,6 +52,7 @@ from pycardano.serialization import (
     CBORSerializable,
     CodedSerializable,
     DictCBORSerializable,
+    DuplicateKeyMap,
     Indefinite,
     IndefiniteByteString,
     IndefiniteFrozenDict,
@@ -1195,15 +1197,29 @@ def test_indefinite_array_item_count_byte_exact_round_trip(length):
     assert dumps(decoded) == encoded
 
 
-def test_duplicate_map_keys_are_rejected():
-    """A collapsed duplicate key cannot be re-encoded to the original bytes."""
-    # {1: [2], 1: [2 indefinite]} -- decoding keeps one entry, losing the other.
+def test_duplicate_map_keys_are_kept_as_pairs():
+    """A map with a repeated key keeps every pair, in order, and re-encodes exactly.
+    Whether the repeated key is valid is up to the decoder of the value, as in
+    Haskell (see ``DuplicateKeyMap``)."""
+    # {1: [2], 1: [_ 2]}
     encoded = bytes.fromhex("a2018102019f02ff")
 
+    decoded = loads(encoded)
+
+    assert isinstance(decoded, DuplicateKeyMap)
+    assert decoded.pairs == ((1, [2]), (1, IndefiniteList([2])))
+    assert not decoded.indefinite
+    assert dumps(decoded) == encoded
+
+
+def test_duplicate_map_keys_are_refused_on_request():
+    encoded = bytes.fromhex("a2018102019f02ff")
     with pytest.raises(cbor2.CBORDecodeError):
-        loads(encoded)
+        loads(encoded, allow_duplicate_keys=False)
     with pytest.raises(DeserializeException):
-        loads(encoded)
+        loads(encoded, allow_duplicate_keys=False)
+    # Collapsing on request keeps the last entry, as before.
+    assert loads(encoded, allow_duplicate_keys=True) == {1: [2]}
 
 
 @pytest.mark.parametrize(
@@ -1217,9 +1233,76 @@ def test_duplicate_map_keys_are_rejected():
         "a2d8799f01ff02d879810103",
     ],
 )
-def test_duplicate_keys_differing_only_in_framing_are_rejected(encoded):
+def test_duplicate_keys_differing_only_in_framing_are_kept(encoded):
+    raw = bytes.fromhex(encoded)
+    decoded = loads(raw)
+    assert isinstance(decoded, DuplicateKeyMap)
+    assert len(decoded) == 2
+    assert decoded.keys()[0] == decoded.keys()[1]
+    assert dumps(decoded) == raw
     with pytest.raises(DeserializeException):
-        loads(bytes.fromhex(encoded))
+        loads(raw, allow_duplicate_keys=False)
+
+
+@pytest.mark.parametrize(
+    "encoded",
+    [
+        # 121([{0: 1, 0: 2}])
+        "d87981a200010002",
+        # {_ 0: 1, 0: 2}
+        "bf00010002ff",
+        # {0: 1, 1: 5, 0: 2}: the order of the pairs is kept
+        "a3000101050002",
+        # {{0: 1, 0: 2}: 1, {0: 1, 0: 2}: 2}: a repeated key inside a key
+        "a2a20001000201a20001000202",
+        # {0: {0: 1, 0: 2}}: only the inner map repeats a key
+        "a100a200010002",
+        # [_ {0: 1, 0: 2}, 258([1, 2]), 258([{0: 1, 0: 2}])]
+        "9fa200010002d9010282010 2d9010281a200010002ff",
+        # 102([7, [_ {0: 1, 0: 2}]])
+        "d866820 79fa200010002ff",
+    ],
+)
+def test_duplicate_keys_nested_round_trip(encoded):
+    raw = bytes.fromhex(encoded.replace(" ", ""))
+    assert dumps(loads(raw)) == raw
+
+
+def test_duplicate_keys_decode_like_the_strict_route_elsewhere():
+    # [{_ 1: [_ 2]}, 121([_ h'00']), {0: 1, 0: 2}]: only the last item repeats a key.
+    raw = bytes.fromhex("83bf019f02ffffd8799f4100ffa200010002")
+    decoded = loads(raw)
+    assert type(decoded[0]) is serialization.IndefiniteDict
+    assert type(decoded[0][1]) is IndefiniteList
+    assert decoded[1] == CBORTag(121, IndefiniteList([b"\x00"]))
+    assert type(decoded[1].value) is IndefiniteList
+    assert decoded[2] == DuplicateKeyMap([(0, 1), (0, 2)])
+    assert dumps(decoded) == raw
+
+
+def test_duplicate_keys_trailing_bytes_are_refused():
+    with pytest.raises(DeserializeException, match="Trailing"):
+        loads(bytes.fromhex("a20001000200"))
+
+
+def test_duplicate_key_map_api():
+    m = DuplicateKeyMap([(0, 1), (1, 5), (0, 2)], indefinite=True)
+    assert m.keys() == (0, 1, 0)
+    assert m.values() == (1, 5, 2)
+    assert list(m) == [0, 1, 0]
+    assert 1 in m and 3 not in m
+    assert m[0] == 2
+    assert m.last_wins() == {0: 2, 1: 5}
+    assert type(m.last_wins()) is serialization.IndefiniteDict
+    assert m == DuplicateKeyMap([(0, 1), (1, 5), (0, 2)])
+    assert hash(m) == hash(DuplicateKeyMap([(0, 1), (1, 5), (0, 2)]))
+    assert dumps(m) == bytes.fromhex("bf000101050002ff")
+    assert deepcopy(m) == m and deepcopy(m).indefinite
+    assert pickle.loads(pickle.dumps(m)) == m
+    with pytest.raises(TypeError):
+        m.indefinite = False
+    # A custom ``default`` does not need to know the type.
+    assert dumps(m, default=lambda e, v: None) == dumps(m)
 
 
 def test_indefinite_map_keys_compare_like_their_definite_framing():
@@ -1466,7 +1549,7 @@ def _representation(value):
         return type(value), value.tag, _representation(value.value)
     if isinstance(value, (list, tuple, UserList)):
         return type(value), [_representation(item) for item in value]
-    if isinstance(value, dict):
+    if isinstance(value, (dict, DuplicateKeyMap)):
         return type(value), [
             (_representation(k), _representation(v)) for k, v in value.items()
         ]
@@ -1505,12 +1588,13 @@ def _representation(value):
     ],
 )
 def test_decode_routes_agree(cbor_hex):
-    """loads matches the scan route exactly, whichever route the cbor2 build allows."""
-    from pycardano.serialization import _loads_scan
+    """The decode loads uses first matches the scan route exactly, whichever route the
+    cbor2 build allows."""
+    from pycardano.serialization import _loads_scan, _loads_strict_keys
 
     encoded = bytes.fromhex(cbor_hex)
     outcomes = []
-    for decode in (loads, _loads_scan):
+    for decode in (_loads_strict_keys, _loads_scan):
         try:
             decoded = decode(encoded)
             outcomes.append((_representation(decoded), dumps(decoded)))

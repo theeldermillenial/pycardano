@@ -64,6 +64,8 @@ __all__ = [
     "IndefiniteTextString",
     "IndefiniteDict",
     "IndefiniteFrozenDict",
+    "DuplicateKeyMap",
+    "resolve_duplicate_keys",
     "CBORDeserializeException",
     "Primitive",
     "CBORBase",
@@ -309,6 +311,113 @@ class IndefiniteFrozenDict(IndefiniteDict):
     __ior__ = _immutable  # type: ignore[assignment]
 
 
+class DuplicateKeyMap:
+    """A CBOR map in which a key occurs more than once, kept as its pairs in the order
+    they were encoded.
+
+    :func:`loads` returns one for every map with a repeated key, since a ``dict``
+    cannot hold it. Whether a repeated key is valid depends on what the map is, as
+    in Haskell, where each decoder decides:
+
+    * Plutus data and transaction metadatum maps are lists of pairs and keep every
+      pair (plutus-core ``PlutusCore/Data.hs`` ``decodeMap``; cardano-ledger-core
+      ``Metadata.hs`` ``decodeMapN``). They hold a :class:`DuplicateKeyMap` as it is.
+    * Maps decoded with ``decodeMap`` (withdrawals, multi-assets, metadata labels,
+      votes, ...) refuse a repeated key from protocol version 9 and keep the last
+      entry before (``Map.fromList``, cardano-ledger-binary ``Decoder.hs``
+      ``decodeMapByKey``); see :func:`resolve_duplicate_keys`.
+    * The redeemer map keeps the last entry (``Map.fromList``, cardano-ledger-alonzo
+      ``TxWits.hs`` ``decodeMapRedeemers``).
+    * Records encoded as maps (transaction body, witness set, outputs, ...) refuse a
+      repeated field at every version (``decodeSparse`` ``duplicateKey``,
+      cardano-ledger-binary ``Decoding/Coders.hs``).
+
+    It is immutable, hashable when its keys and values are, and encodes back to the
+    same pairs in the same order, as a definite or an indefinite map as it came.
+    """
+
+    __slots__ = ("_pairs", "indefinite")
+
+    def __init__(self, pairs: Iterable[Any] = (), indefinite: bool = False):
+        object.__setattr__(self, "_pairs", tuple((k, v) for k, v in pairs))
+        object.__setattr__(self, "indefinite", bool(indefinite))
+
+    def __setattr__(self, name, value):
+        raise TypeError("DuplicateKeyMap is immutable")
+
+    @property
+    def pairs(self) -> tuple:
+        """The ``(key, value)`` pairs, repeated keys included, in encoding order."""
+        return self._pairs
+
+    def items(self) -> tuple:
+        return self._pairs
+
+    def keys(self) -> tuple:
+        return tuple(k for k, _ in self._pairs)
+
+    def values(self) -> tuple:
+        return tuple(v for _, v in self._pairs)
+
+    def __iter__(self):
+        return iter(self.keys())
+
+    def __len__(self) -> int:
+        return len(self._pairs)
+
+    def __contains__(self, key: object) -> bool:
+        return any(k == key for k, _ in self._pairs)
+
+    def __getitem__(self, key: Any) -> Any:
+        """The value of the last pair with ``key``."""
+        for k, v in reversed(self._pairs):
+            if k == key:
+                return v
+        raise KeyError(key)
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, DuplicateKeyMap):
+            return self._pairs == other._pairs
+        return NotImplemented
+
+    def __hash__(self):
+        return hash((DuplicateKeyMap, self._pairs))
+
+    def __repr__(self):
+        kind = "indefinite, " if self.indefinite else ""
+        return f"DuplicateKeyMap({kind}{list(self._pairs)!r})"
+
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return DuplicateKeyMap(deepcopy(list(self._pairs), memo), self.indefinite)
+
+    def __reduce__(self):
+        return (DuplicateKeyMap, (list(self._pairs), self.indefinite))
+
+    def last_wins(self) -> dict:
+        """The map ``Map.fromList`` builds from the pairs: the last value of each key.
+        Keys keep the order of their first occurrence."""
+        out = dict(self._pairs)
+        return IndefiniteDict(out) if self.indefinite else out
+
+
+def resolve_duplicate_keys(value: DuplicateKeyMap, what: str) -> dict:
+    """A map with a repeated key, decoded as Haskell's ``decodeMap`` /
+    ``decodeMapByKey`` decodes it (cardano-ledger-binary ``Decoding/Decoder.hs``):
+    refused from protocol version 9 (``decodeMapLikeEnforceNoDuplicates``), the last
+    entry of each key kept before (``Map.fromList``). Outside of a CBOR decode the
+    last entry is kept."""
+    if decoding_cbor() and decoding_protocol_version() >= 9:
+        seen: set = set()
+        for key, _ in value.pairs:
+            if key in seen:
+                raise DeserializeException(f"{what}: duplicate map key {key!r}")
+            seen.add(key)
+    return value.last_wins()
+
+
 # cbor2 looks encoders up by exact type, so every concrete class has to be claimed
 # for its representation to survive; the base classes above are not enough.
 _INDEFINITE_TYPES = (
@@ -370,6 +479,7 @@ Primitive = Union[
     FrozenList,
     IndefiniteFrozenList,
     ByteString,
+    DuplicateKeyMap,
 ]
 
 PRIMITIVE_TYPES = (
@@ -476,6 +586,7 @@ def default_encoder(
             RawCBOR,
             FrozenList,
             FrozenDict,
+            DuplicateKeyMap,
         ),
     ), (
         f"Type of input value is not CBORSerializable, " f"got {type(value)} instead."
@@ -516,6 +627,8 @@ def default_encoder(
             encoder.encode(inner)
     elif isinstance(value, RawCBOR):
         encoder.write(value.cbor)
+    elif isinstance(value, DuplicateKeyMap):
+        _encode_duplicate_key_map(encoder, value)
     elif isinstance(value, FrozenList):
         encoder.encode(list(value))
     elif isinstance(value, FrozenDict):
@@ -556,6 +669,31 @@ def _encode_indefinite_dict(encoder: CBOREncoder, value: IndefiniteDict) -> None
     encoder.write(b"\xff")
 
 
+def _encode_duplicate_key_map(encoder: CBOREncoder, value: DuplicateKeyMap) -> None:
+    """Write every pair, in order, as a map of the length it came with."""
+    pairs = value.pairs
+    if value.indefinite:
+        encoder.write(b"\xbf")
+    else:
+        encoder.write(_cbor_head_bytes(5, len(pairs)))
+    encode = encoder.encode
+    for item_key, item_value in pairs:
+        encode(item_key)
+        encode(item_value)
+    if value.indefinite:
+        encoder.write(b"\xff")
+
+
+def _cbor_head_bytes(major: int, argument: int) -> bytes:
+    """The shortest CBOR head for ``argument`` (RFC 8949 preferred serialization)."""
+    if argument < 24:
+        return bytes([major << 5 | argument])
+    for info, size in ((24, 1), (25, 2), (26, 4), (27, 8)):
+        if argument < 1 << (8 * size):
+            return bytes([major << 5 | info]) + argument.to_bytes(size, "big")
+    raise SerializeException(f"CBOR argument {argument} does not fit 8 bytes")
+
+
 # Per-type writers for the indefinite-length types, producing the same bytes as the
 # matching branches of :func:`default_encoder` without its isinstance cascade. cbor2
 # looks encoders up by exact type, so every concrete class is listed.
@@ -575,6 +713,7 @@ ENCODERS: Dict[type, Callable[[CBOREncoder, Any], None]] = {
     IndefiniteTextString: _write_indefinite_string,
     IndefiniteDict: _encode_indefinite_dict,
     IndefiniteFrozenDict: _encode_indefinite_dict,
+    DuplicateKeyMap: _encode_duplicate_key_map,
 }
 
 
@@ -597,6 +736,8 @@ def dumps(obj: Any, **kwargs: Any) -> bytes:
             # cbor2 encodes these natively as their definite-length base types, so
             # each one has to be claimed explicitly for the representation to survive.
             encoders.setdefault(indefinite_type, default)
+        # cbor2 cannot encode it at all, and a custom default need not know it.
+        encoders.setdefault(DuplicateKeyMap, _encode_duplicate_key_map)
     return _cbor2_dumps(obj, encoders=encoders, **kwargs)
 
 
@@ -1137,21 +1278,8 @@ def _loads_scan(payload: bytes, **kwargs: Any) -> Any:
     return _apply_cbor_shape(value, shape)
 
 
-def loads(payload: bytes, **kwargs: Any) -> Any:
-    """Decode CBOR while preserving order and indefinite-length containers.
-
-    Duplicate map keys are rejected by default. They collapse into a single entry on
-    decode, which loses data and makes the original encoding impossible to reproduce.
-    Pass ``allow_duplicate_keys=True`` to decode such a payload anyway; the keys come
-    back correct, but the representation of that map and anything nested inside it is
-    not preserved, so re-encoding will not reproduce the input bytes.
-
-    When the installed cbor2 reports indefinite-length framing through decode hooks,
-    the representation is built during the single cbor2 pass. Otherwise, when cbor2
-    options are passed, and for any input the hooked decode does not accept, the byte
-    scan restores it after decoding. Both routes return the same values and raise the
-    same exceptions.
-    """
+def _loads_strict_keys(payload: bytes, **kwargs: Any) -> Any:
+    """Decode, refusing duplicate map keys (unless ``kwargs`` allow them)."""
     if _HAS_DECODE_HOOKS and not kwargs:
         try:
             return _loads_hooked(payload)
@@ -1166,6 +1294,111 @@ def loads(payload: bytes, **kwargs: Any) -> Any:
         except _DeferToScan:
             _HOOKED_DECODE_FALLBACKS["invalid"] += 1
     return _loads_scan(payload, **kwargs)
+
+
+def _is_duplicate_key_error(exc: BaseException) -> bool:
+    return "Duplicate map key" in str(exc)
+
+
+def loads(payload: bytes, **kwargs: Any) -> Any:
+    """Decode CBOR while preserving order and indefinite-length containers.
+
+    A map with a repeated key is returned as a :class:`DuplicateKeyMap`, which keeps
+    every pair in order; every other map is a ``dict``. Whether the repeated key is
+    valid is up to the decoder of the value the map is (see :class:`DuplicateKeyMap`),
+    as in Haskell. Pass ``allow_duplicate_keys=False`` to refuse such a payload here,
+    or ``allow_duplicate_keys=True`` to collapse each repeated key into its last
+    entry (the representation of that map and of what is nested inside it is then
+    not preserved).
+
+    When the installed cbor2 reports indefinite-length framing through decode hooks,
+    the representation is built during the single cbor2 pass. Otherwise, when cbor2
+    options are passed, and for any input the hooked decode does not accept, the byte
+    scan restores it after decoding. Both routes return the same values and raise the
+    same exceptions.
+    """
+    if kwargs:
+        return _loads_strict_keys(payload, **kwargs)
+    try:
+        return _loads_strict_keys(payload)
+    except cbor2.CBORDecodeError as exc:
+        if not _is_duplicate_key_error(exc):
+            raise
+    return _loads_with_duplicate_keys(payload)
+
+
+# --- Maps with repeated keys --------------------------------------------------------
+#
+# cbor2 builds a dict per map, which cannot hold a repeated key. Such input is rare,
+# so it is decoded again here, item by item: every item without a repeated key inside
+# is decoded by cbor2 exactly as before, and only the containers that hold one are
+# rebuilt in Python, the map with the repeated key as a DuplicateKeyMap.
+
+
+def _loads_with_duplicate_keys(payload: bytes) -> Any:
+    spans = CBORSpans(payload)
+    end = spans.end(0)
+    if end != len(payload):
+        raise DeserializeException(
+            f"Trailing CBOR data: {len(payload) - end} unexpected byte(s) follow "
+            f"the top level value."
+        )
+    return _decode_item_with_duplicate_keys(payload, 0, end, spans, False)
+
+
+def _decode_item_with_duplicate_keys(
+    data: bytes, start: int, end: int, spans: CBORSpans, immutable: bool
+) -> Any:
+    try:
+        if immutable:
+            # Decoded inside a map key, where cbor2 builds immutable containers.
+            (key,) = _loads_strict_keys(b"\xa1" + data[start:end] + b"\xf6").keys()
+            return key
+        return _loads_strict_keys(data[start:end])
+    except cbor2.CBORDecodeError as exc:
+        if not _is_duplicate_key_error(exc):
+            raise
+    # Only a container can hold a map, so the item is an array, a map or a tag.
+    major, argument, offset = _cbor_head(data, start)
+    if major == 4:
+        items = [
+            _decode_item_with_duplicate_keys(data, s, e, spans, immutable)
+            for s, e in spans.items(start)
+        ]
+        return _hook_array(tuple(items) if immutable else items, argument is None)
+    if major == 5:
+        pairs = []
+        seen: set = set()
+        repeated = False
+        while (argument is None and data[offset] != 0xFF) or (
+            argument is not None and len(pairs) < argument
+        ):
+            key_end = spans.end(offset)
+            value_end = spans.end(key_end)
+            key = _decode_item_with_duplicate_keys(data, offset, key_end, spans, True)
+            value = _decode_item_with_duplicate_keys(
+                data, key_end, value_end, spans, immutable
+            )
+            if key in seen:
+                repeated = True
+            seen.add(key)
+            pairs.append((key, value))
+            offset = value_end
+        if repeated:
+            return DuplicateKeyMap(pairs, indefinite=argument is None)
+        if argument is None:
+            return IndefiniteFrozenDict(pairs) if immutable else IndefiniteDict(pairs)
+        return FrozenDict(pairs) if immutable else dict(pairs)
+    if major == 6:
+        value = _decode_item_with_duplicate_keys(data, offset, end, spans, immutable)
+        if argument == 55799:
+            return value
+        if argument == 258:
+            return _decode_ordered_set(value, immutable)
+        return CBORTag(argument, value)
+    raise DeserializeException(  # pragma: no cover - cbor2 reported a map here
+        f"Unexpected CBOR major type {major} holding a map at offset {start}"
+    )
 
 
 @typechecked
@@ -1872,7 +2105,9 @@ def _build_decode_plan(t: typing.Type) -> Callable[[Any], Any]:
         key_plan = _decode_plan(t_args[0])
         val_plan = _decode_plan(t_args[1])
 
-        def plan_dict(v, _kp=key_plan, _vp=val_plan):
+        def plan_dict(v, _kp=key_plan, _vp=val_plan, _what=str(t)):
+            if type(v) is DuplicateKeyMap:
+                v = resolve_duplicate_keys(v, _what)
             # Tolerate the cbor2 6.x ``frozendict`` for maps nested in a CBORTag value.
             if not isinstance(v, (dict, FrozenDict)):
                 raise DeserializeException(f"Expected dict type but got {type(v)}")
@@ -2299,7 +2534,7 @@ class MapCBORSerializable(CBORSerializable):
         return primitives
 
     @classmethod
-    @limit_primitive_type(dict, FrozenDict)
+    @limit_primitive_type(dict, FrozenDict, DuplicateKeyMap)
     def from_primitive(cls: Type[MapBase], values: Union[dict, FrozenDict]) -> MapBase:
         """Restore a primitive value to its original class type.
 
@@ -2313,6 +2548,17 @@ class MapCBORSerializable(CBORSerializable):
         Raises:
             :class:`pycardano.exception.DeserializeException`: When the object could not be restored from primitives.
         """
+        if type(values) is DuplicateKeyMap:
+            # A record encoded as a map refuses a repeated field at every protocol
+            # version (``decodeSparse``, ``duplicateKey``, cardano-ledger-binary
+            # ``Decoding/Coders.hs``; ``decodeSparseKeyed``, ``Decoder.hs``).
+            seen: set = set()
+            for key in values:
+                if key in seen:
+                    raise DeserializeException(
+                        f"{cls.__name__}: duplicate field key {key!r}"
+                    )
+                seen.add(key)
         field_plan = _map_field_plan(cls)
 
         kwargs = {}
@@ -2424,7 +2670,13 @@ class DictCBORSerializable(CBORSerializable):
         return dict(sorted(self.data.items(), key=lambda x: _get_sortable_val(x[0])))
 
     @classmethod
-    @limit_primitive_type(dict, FrozenDict)
+    def _resolve_duplicate_keys(cls, value: DuplicateKeyMap) -> dict:
+        """The map to restore from a map with a repeated key. By default Haskell's
+        ``decodeMap``: refused from protocol version 9, the last entry kept before."""
+        return resolve_duplicate_keys(value, cls.__name__)
+
+    @classmethod
+    @limit_primitive_type(dict, FrozenDict, DuplicateKeyMap)
     def from_primitive(cls: Type[DictBase], value: Union[dict, FrozenDict]) -> DictBase:
         """Restore a primitive value to its original class type.
 
@@ -2438,6 +2690,8 @@ class DictCBORSerializable(CBORSerializable):
         Raises:
             DeserializeException: When the object could not be restored from primitives.
         """
+        if type(value) is DuplicateKeyMap:
+            value = cls._resolve_duplicate_keys(value)
         restored = cls()
         for k, v in value.items():
             k = (

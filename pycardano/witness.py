@@ -32,6 +32,7 @@ from pycardano.serialization import (
     WITNESSES,
     ArrayCBORSerializable,
     CBORSpans,
+    DuplicateKeyMap,
     IndefiniteList,
     MapCBORSerializable,
     MemoList,
@@ -265,7 +266,7 @@ def _decode_redeemers(value: Any) -> Any:
     """Redeemers (cardano-ledger-alonzo ``TxWits.hs:566-615``): from protocol version
     9 a non-empty map, or a non-empty list; before 9 a list."""
     if decoding_cbor():
-        is_map = isinstance(value, (dict, FrozenDict))
+        is_map = isinstance(value, (dict, FrozenDict, DuplicateKeyMap))
         if is_map and decoding_protocol_version() < 9:
             raise DeserializeException(
                 "Redeemers: the map form is not allowed before protocol version 9"

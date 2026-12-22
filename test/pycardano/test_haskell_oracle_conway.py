@@ -49,26 +49,14 @@ VECTORS = json.loads(VECTORS_FILE.read_text())["vectors"]
 # redeemer index and tag; 5 the update field in Conway; 6 Plutus data bounds; 7
 # metadata bounds).
 PENDING_VERDICT: dict = {
-    "s4 babbage datum map repeated key": "review defect 1",
     "s4 babbage metadata bytes 65": "review defect 7",
-    "s4 babbage metadata label repeated": "review defect 2",
-    "s4 babbage mint repeated asset name": "review defect 2",
-    "s4 babbage mint repeated policy": "review defect 2",
-    "s4 babbage output multiasset repeated policy": "review defect 2",
     "s4 babbage tx 3 elements with aux data": "review defect 3",
-    "s4 babbage withdrawals repeated account": "review defect 2",
     "s4 body update field": "review defect 5",
     "s4 datum bignum 65 bytes": "review defect 6",
     "s4 datum bignum tag non-minimal head": "review defect 6",
     "s4 datum bytes 65": "review defect 6",
     "s4 datum bytes 65 inside constr": "review defect 6",
-    "s4 datum constr holding map with repeated key": "review defect 1",
     "s4 datum indefinite bytes chunk 65": "review defect 6",
-    "s4 datum indefinite map repeated key": "review defect 1",
-    "s4 datum map key that repeats inside": "review defect 1",
-    "s4 datum map repeated key": "review defect 1",
-    "s4 datum map repeated key interleaved": "review defect 1",
-    "s4 datum nested map repeated key": "review defect 1",
     "s4 datum self-described": "review defect 6",
     "s4 datum tag 102 constructor 2^64": "review defect 6",
     "s4 datum tag 102 constructor as bignum": "review defect 6",
@@ -86,10 +74,8 @@ PENDING_VERDICT: dict = {
     "s4 datum tag 258": "review defect 6",
     "s4 datum true": "review defect 6",
     "s4 inline datum bytes 65": "review defect 6",
-    "s4 inline datum map repeated key": "review defect 1",
     "s4 inline datum tag 200": "review defect 6",
     "s4 mary tx with metadata": "review defect 3",
-    "s4 metadata alonzo form nested map repeated key": "review defect 1",
     "s4 metadata alonzo form text 65 bytes": "review defect 7",
     "s4 metadata array form text 65 bytes": "review defect 7",
     "s4 metadata bignum 1": "review defect 7",
@@ -99,9 +85,7 @@ PENDING_VERDICT: dict = {
     "s4 metadata indefinite text 65 bytes": "review defect 7",
     "s4 metadata label bignum": "review defect 7",
     "s4 metadata label negative": "review defect 7",
-    "s4 metadata map in list repeated key": "review defect 1",
     "s4 metadata map key text 65 bytes": "review defect 7",
-    "s4 metadata nested map repeated key": "review defect 1",
     "s4 metadata nested text 65 bytes": "review defect 7",
     "s4 metadata null": "review defect 7",
     "s4 metadata self-described": "review defect 7",
@@ -110,13 +94,11 @@ PENDING_VERDICT: dict = {
     "s4 metadata text 65 bytes": "review defect 7",
     "s4 metadata true": "review defect 7",
     "s4 redeemer data bytes 65": "review defect 6",
-    "s4 redeemer data map repeated key": "review defect 1",
     "s4 redeemer list data tag 200": "review defect 6",
     "s4 redeemer list index 2^32": "review defect 4",
     "s4 redeemer map index 2^32": "review defect 4",
     "s4 redeemer map index as bignum": "review defect 4",
     "s4 redeemer map tag as bool": "review defect 4",
-    "s4 redeemers map repeated key, different data": "review defect 1",
     "s4 shelley metadata text 65 bytes": "review defect 3",
     "s4 shelley tx with is-valid flag": "review defect 3",
     "s4 shelley tx with metadata": "review defect 3",
@@ -128,11 +110,10 @@ PENDING_VERDICT: dict = {
 PENDING_TXID: dict = {}
 PENDING_REENCODE = {"s4 tx 3 elements with null aux data": "review defect 3"}
 
-# Haskell accepts, pycardano refuses, and the refusal is kept on purpose for now:
-# pycardano's decoder rejects every map with a repeated key (feat/cbor2-indefinite),
-# while Haskell's redeemer map decoder keeps the last entry for a repeated key
-# (``Map.fromList``, cardano-ledger-alonzo ``TxWits.hs:588-595``).
-KNOWN_DIVERGENCE = {"s2 redeemers map duplicate key"}
+# Rows where pycardano disagrees with Haskell on purpose. None: a repeated redeemer
+# key, the last one, keeps the last entry as Haskell does (``Map.fromList``,
+# cardano-ledger-alonzo ``TxWits.hs:588-595``).
+KNOWN_DIVERGENCE: set = set()
 
 
 def _reason(pending) -> str:

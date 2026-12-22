@@ -34,12 +34,14 @@ from pycardano.serialization import (
     ArrayCBORSerializable,
     CodedSerializable,
     DictCBORSerializable,
+    DuplicateKeyMap,
     IndefiniteList,
     MapCBORSerializable,
     OrderedSet,
     Primitive,
     _lazy_field_handler,
     limit_primitive_type,
+    resolve_duplicate_keys,
     set_field_hook,
 )
 
@@ -356,7 +358,10 @@ def _decode_cost_models(value: Any) -> Any:
     """``CostModels`` in a parameter update (cardano-ledger-core
     ``Plutus/CostModels.hs:374-389``): from version 9 ``decodeCostModelsLenientLazy``,
     a map from a ``Word8`` language to a list of ``Int64``; unknown languages and any
-    number of parameters are kept (the rules check them later)."""
+    number of parameters are kept (the rules check them later). It is a ``Map``
+    (``decodeMap``), so a repeated language is refused from version 9."""
+    if type(value) is DuplicateKeyMap:
+        value = resolve_duplicate_keys(value, "CostModels")
     if not isinstance(value, (dict, FrozenDict)):
         raise DeserializeException(
             f"CostModels: expected a map, got {type(value).__name__}"
