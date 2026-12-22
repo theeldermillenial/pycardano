@@ -65,12 +65,16 @@ jobs:
       - name: Install dependencies
         run: |
           poetry install
-          # TEMPORARY: theeldermillenial/cbor2 PR #1 head, the same commit pyproject.toml
-          # pins for uv, until wheels are published from the fork. setuptools_scm cannot
-          # derive a valid version for that commit, so the version is given.
-          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_CBOR2=6.1.5.post5.dev3 poetry run pip install "cbor2 @ git+https://github.com/theeldermillenial/cbor2.git@8f9f60319a664e0ea96e47f54f1a27373595ea7e"
+          # The cbor2 fork (theeldermillenial/cbor2) from the prebuilt wheels of its
+          # 6.1.5.post5 release, so no Rust toolchain is needed. --no-index keeps pip
+          # off PyPI, where upstream cbor2 releases of the same name live. This is the
+          # release pyproject.toml points uv at.
+          poetry run pip install --no-deps --only-binary :all: --no-index \
+            --find-links https://github.com/theeldermillenial/cbor2/releases/expanded_assets/6.1.5.post5 \
+            cbor2==6.1.5.post5
       - name: Check the hooked decode is active
         run: |
+          poetry run python -c "import importlib.metadata as m; assert m.version('cbor2') == '6.1.5.post5'"
           poetry run python -c "import pycardano.serialization as s; assert s._HAS_DECODE_HOOKS"
       - name: Run unit tests
         run: |
