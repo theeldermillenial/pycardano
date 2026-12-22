@@ -891,3 +891,26 @@ def test_bignum_still_decodes_in_plutus_data():
     raw = b"\xd8\x79\x9f\xc2\x49\x01" + bytes(8) + b"\xc2\x41\x05\xff"
     data = RawPlutusData.from_cbor(raw)
     assert data.data.value == [1 << 64, 5]
+
+
+def _body_with_update() -> bytes:
+    # {0: [[txid, 0]], 1: [[addr, 2000000]], 2: 200000, 6: [{genesis: {0: 44}}, 0]}
+    return (
+        bytes.fromhex("a40081825820")
+        + bytes(range(32))
+        + bytes.fromhex("0001818258 1d61".replace(" ", ""))
+        + bytes([0xAB]) * 28
+        + bytes.fromhex("1a001e8480021a00030d40068 2a1581c".replace(" ", ""))
+        + bytes(28)
+        + bytes.fromhex("a100182c00")
+    )
+
+
+def test_update_field_is_not_a_conway_field():
+    # Conway's body has no key 6 (``invalidField``, cardano-ledger-conway
+    # ``TxBody.hs``); Shelley to Babbage have the update there.
+    with pytest.raises(DeserializeException, match="not a valid key: 6"):
+        TransactionBody.from_cbor(_body_with_update(), protocol_version=9)
+    body = TransactionBody.from_cbor(_body_with_update(), protocol_version=7)
+    assert body.update is not None
+    assert body.to_cbor() == _body_with_update()

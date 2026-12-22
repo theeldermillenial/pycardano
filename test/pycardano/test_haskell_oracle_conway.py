@@ -52,7 +52,6 @@ VECTORS = json.loads(VECTORS_FILE.read_text())["vectors"]
 PENDING_VERDICT: dict = {
     "s4 allegra metadata text 65 bytes": "review defect 7",
     "s4 babbage metadata bytes 65": "review defect 7",
-    "s4 body update field": "review defect 5",
     "s4 datum bignum 65 bytes": "review defect 6",
     "s4 datum bignum tag non-minimal head": "review defect 6",
     "s4 datum bytes 65": "review defect 6",

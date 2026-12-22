@@ -745,6 +745,15 @@ def _decode_withdrawals(value: Any) -> Withdrawals:
     return withdrawals
 
 
+def _decode_update(value: Any) -> Any:
+    # The protocol parameter update (key 6) exists from Shelley to Babbage. Conway's
+    # body has no key 6 (``bodyFields n = invalidField n``, cardano-ledger-conway
+    # ``TxBody.hs:186-261``): from version 9 it is an unknown key.
+    if decoding_cbor() and decoding_protocol_version() >= 9:
+        raise DeserializeException("TxBodyRaw: not a valid key: 6 (update)")
+    return value
+
+
 _TxInSet = Union[List[TransactionInput], OrderedSet[TransactionInput]]
 _NonEmptyTxInSet = Optional[
     Union[List[TransactionInput], NonEmptyOrderedSet[TransactionInput]]
@@ -841,7 +850,10 @@ class TransactionBody(MapCBORSerializable):
         },
     )
 
-    update: Any = field(default=None, metadata={"key": 6, "optional": True})
+    update: Any = field(
+        default=None,
+        metadata={"key": 6, "optional": True, "object_hook": _decode_update},
+    )
 
     auxiliary_data_hash: Optional[AuxiliaryDataHash] = field(
         default=None, metadata={"key": 7, "optional": True}
