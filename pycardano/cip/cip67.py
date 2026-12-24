@@ -25,7 +25,9 @@ class CIP67TokenName(AssetName):
     def __repr__(self):
         return f"{self.__class__.__name__}({self.payload})"
 
-    def __init__(self, data: Union[bytes, str, AssetName]):
+    __slots__ = ()
+
+    def __new__(cls, data: Union[bytes, str, AssetName]):
         if isinstance(data, AssetName):
             data = data.payload
 
@@ -47,7 +49,10 @@ class CIP67TokenName(AssetName):
                 + f"received={data[5:7]}"
             )
 
-        super().__init__(bytes.fromhex(data))
+        return super().__new__(cls, bytes.fromhex(data))
+
+    def __init__(self, data: Union[bytes, str, AssetName]):
+        pass
 
     @property
     def label(self) -> int:

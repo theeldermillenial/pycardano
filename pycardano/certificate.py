@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum, unique
-from typing import Optional, Tuple, Type, Union
+from typing import Any, ClassVar, FrozenSet, Optional, Tuple, Type, TypeVar, Union
 
+from pprintpp import pformat
+
+from pycardano._immutable import ImmutableValue, _set
 from pycardano._strict import (
     check_arity,
     check_tag,
@@ -25,6 +28,9 @@ from pycardano.hash import (
     PoolKeyHash,
     ScriptHash,
     VerificationKeyHash,
+    _hash_bytes,
+    _hash_bytes_from_primitive,
+    _typed_hash,
 )
 from pycardano.serialization import (
     ArrayCBORSerializable,
@@ -74,11 +80,14 @@ def _decode_anchor_url(value):
     return value
 
 
-@dataclass(repr=False)
-class Anchor(ArrayCBORSerializable):
+@dataclass(repr=False, init=False, slots=True)
+class Anchor(ImmutableValue, ArrayCBORSerializable):
     """Represents an anchor in the Cardano blockchain that contains a URL and associated data hash.
 
     Anchors are used to provide additional metadata or reference external resources in certificates.
+
+    Immutable and slotted (cardano-ledger-core ``BaseTypes.hs``: ``Anchor`` is a
+    strict record). It compares by value and, as before, is not hashable.
     """
 
     url: str = field(metadata={"object_hook": _decode_anchor_url})
@@ -89,53 +98,133 @@ class Anchor(ArrayCBORSerializable):
     data_hash: AnchorDataHash
     """The hash of the data associated with this anchor"""
 
+    def __init__(self, url: str, data_hash: AnchorDataHash):
+        _set(self, "url", url)
+        _set(self, "data_hash", data_hash)
 
-@dataclass(repr=False)
-class StakeCredential(ArrayCBORSerializable):
-    """Represents a stake credential in the Cardano blockchain.
+    def __reduce__(self):
+        return (self.__class__, (self.url, self.data_hash))
+
+    def __repr__(self):
+        return pformat({"url": self.url, "data_hash": self.data_hash}, indent=2)
+
+
+# ``data Credential (kr :: KeyRole) = ScriptHashObj !ScriptHash | KeyHashObj
+# !(KeyHash kr)`` (cardano-ledger-core ``Credential.hs:98-101``). The CBOR tag is 0 for
+# a key hash and 1 for a script hash (``Credential.hs:322-339``).
+_KEY_HASH_CODE = 0
+_SCRIPT_HASH_CODE = 1
+
+
+def _credential_parts(credential: Any) -> Tuple[int, bytes]:
+    """The CBOR tag and the exact hash bytes of a credential's hash.
+
+    A ``VerificationKeyHash`` (a ``PoolKeyHash`` included) is a key hash. Anything
+    else is taken as a script hash, as the class did before, and is size-checked as
+    one."""
+    if isinstance(credential, VerificationKeyHash):
+        return _KEY_HASH_CODE, bytes(credential)
+    return _SCRIPT_HASH_CODE, _hash_bytes(ScriptHash, credential)
+
+
+def _decode_credential_parts(name: str, values: Any) -> Tuple[int, bytes]:
+    # ``decodeRecordSum "Credential"``: [0, keyhash] or [1, scripthash], exactly.
+    check_arity(name, values, 2)
+    code = check_tag(name, values[0])
+    if code == _KEY_HASH_CODE:
+        return code, _hash_bytes_from_primitive(VerificationKeyHash, values[1])
+    elif code == _SCRIPT_HASH_CODE:
+        return code, _hash_bytes_from_primitive(ScriptHash, values[1])
+    raise DeserializeException(f"Invalid StakeCredential type {values[0]}")
+
+
+class StakeCredential(ImmutableValue, ArrayCBORSerializable):
+    """A credential: ``data Credential (kr :: KeyRole) = ScriptHashObj !ScriptHash |
+    KeyHashObj !(KeyHash kr)`` (cardano-ledger-core ``Credential.hs:98-101``).
 
     A stake credential can either be a verification key hash or a script hash,
     used to identify stake rights and permissions.
+
+    Immutable and slotted. It keeps the hash as exact ``bytes`` (``credential``
+    returns a typed hash, a new but equal object on every read), so a credential
+    costs no more than a tag and the bytes.
+
+    Equality, hashing and ordering are Haskell's derived ``Eq``/``Ord``: on the
+    constructor, then on the hash bytes. A key credential never equals a script
+    credential with the same bytes, and every script credential sorts before every
+    key credential. The key role is a phantom type in Haskell (``coerceKeyRole``,
+    ``Keys/Internal.hs:84-96``, changes it without touching the value), so the role
+    classes (:class:`DRepCredential`, ``CommitteeColdCredential``,
+    ``CommitteeHotCredential``) compare by value with each other and with this class.
     """
 
-    _CODE: Optional[int] = field(init=False, default=None)
+    __slots__ = ("_CODE", "_raw")
+
+    _CODE: int
+    """CBOR tag: 0 for a key hash, 1 for a script hash."""
+
+    _raw: bytes
+    """The hash, as exact bytes."""
 
     credential: Union[VerificationKeyHash, ScriptHash]
     """The actual credential, either a verification key hash or script hash"""
 
-    def __post_init__(self):
-        if isinstance(self.credential, VerificationKeyHash):
-            self._CODE = 0
-        else:
-            self._CODE = 1
+    def __init__(self, credential: Union[VerificationKeyHash, ScriptHash]):
+        code, raw = _credential_parts(credential)
+        _set(self, "_CODE", code)
+        _set(self, "_raw", raw)
+
+    @classmethod
+    def _from_raw(cls: Type[_C], code: int, raw: bytes) -> _C:
+        """Build from a tag and exact, size-checked hash bytes, with no hash object."""
+        obj = object.__new__(cls)
+        _set(obj, "_CODE", code)
+        _set(obj, "_raw", raw)
+        return obj
+
+    @property  # type: ignore[no-redef]
+    def credential(self) -> Union[VerificationKeyHash, ScriptHash]:
+        if self._CODE == _KEY_HASH_CODE:
+            return _typed_hash(VerificationKeyHash, self._raw)
+        return _typed_hash(ScriptHash, self._raw)
+
+    def __reduce__(self):
+        return (self.__class__, (self.credential,))
 
     @classmethod
     @limit_primitive_type(list, tuple)
-    def from_primitive(
-        cls: Type[StakeCredential], values: Union[list, tuple]
-    ) -> StakeCredential:
-        # ``decodeRecordSum "Credential"``: [0, keyhash] or [1, scripthash], exactly.
-        check_arity("Credential", values, 2)
-        code = check_tag("Credential", values[0])
-        if code == 0:
-            return cls(VerificationKeyHash.from_primitive(values[1]))
-        elif code == 1:
-            return cls(ScriptHash.from_primitive(values[1]))
-        else:
-            raise DeserializeException(f"Invalid StakeCredential type {values[0]}")
+    def from_primitive(cls: Type[_C], values: Union[list, tuple]) -> _C:
+        if len(values) == 2:
+            # The common case, decoded bytes of the right size, without the checks'
+            # function calls. Anything else takes the checked path below.
+            code, raw = values
+            if (
+                type(code) is int
+                and (code == _KEY_HASH_CODE or code == _SCRIPT_HASH_CODE)
+                and type(raw) is bytes
+                and len(raw) == VERIFICATION_KEY_HASH_SIZE
+            ):
+                return cls._from_raw(code, raw)
+        code, raw = _decode_credential_parts("Credential", values)
+        return cls._from_raw(code, raw)
+
+    def to_shallow_primitive(self):
+        return [self._CODE, self._raw]
+
+    def __eq__(self, other):
+        if not isinstance(other, StakeCredential):
+            return NotImplemented
+        return self._CODE == other._CODE and self._raw == other._raw
 
     def __hash__(self):
-        return hash((self._CODE, self.credential.payload))
+        return hash(self._raw) ^ self._CODE
 
     def _haskell_ord_key(self):
         # ``data Credential = ScriptHashObj .. | KeyHashObj ..`` deriving Ord
         # (cardano-ledger-core Credential.hs): every script credential sorts before
         # every key credential, then by hash bytes. Map and set encodings follow
         # this order.
-        return (
-            0 if isinstance(self.credential, ScriptHash) else 1,
-            self.credential.payload,
-        )
+        return (1 - self._CODE, self._raw)
 
     def __lt__(self, other):
         if not isinstance(other, StakeCredential):
@@ -156,6 +245,12 @@ class StakeCredential(ArrayCBORSerializable):
         if not isinstance(other, StakeCredential):
             return NotImplemented
         return self._haskell_ord_key() >= other._haskell_ord_key()
+
+    def __repr__(self):
+        return pformat({"_CODE": self._CODE, "credential": self.credential}, indent=2)
+
+
+_C = TypeVar("_C", bound=StakeCredential)
 
 
 class IdFormat(Enum):
@@ -194,33 +289,58 @@ class GovernanceKeyType(Enum):
     """DRep key"""
 
 
-@dataclass(repr=False)
 class GovernanceCredential(StakeCredential):
-    """Represents a governance credential."""
+    """Represents a governance credential.
 
-    governance_key_type: GovernanceKeyType = field(init=False)
-    """Governance key type."""
+    A credential of a governance role. Equality, hashing, ordering and CBOR are
+    :class:`StakeCredential`'s: Haskell's roles are phantom types, so a credential
+    has the same value whatever its role. The role classes differ in their bech32
+    prefix (CIP-105, CIP-129) and in their Python type.
+    """
 
-    id_format: IdFormat = field(default=IdFormat.CIP129, compare=False)
-    """Id format."""
+    __slots__ = ("id_format",)
 
-    # The dataclass decorator would otherwise set ``__hash__`` to None (it generates
-    # ``__eq__``), which made committee credentials unusable as dict keys.
-    __hash__ = StakeCredential.__hash__
+    governance_key_type: ClassVar[GovernanceKeyType]
+    """Governance key type (a class constant of each role class)."""
+
+    id_format: IdFormat
+    """Id format: presentation only (bech32 prefix and header), so it may be changed
+    after construction. It takes no part in equality, hashing or CBOR."""
+
+    _MUTABLE: ClassVar[FrozenSet[str]] = frozenset({"id_format"})
+
+    def __init__(
+        self,
+        credential: Union[VerificationKeyHash, ScriptHash],
+        id_format: IdFormat = IdFormat.CIP129,
+    ):
+        StakeCredential.__init__(self, credential)
+        _set(self, "id_format", id_format)
+
+    @classmethod
+    def _from_raw(
+        cls: Type[_G], code: int, raw: bytes, id_format: IdFormat = IdFormat.CIP129
+    ) -> _G:
+        obj = super()._from_raw(code, raw)
+        _set(obj, "id_format", id_format)
+        return obj
+
+    def __reduce__(self):
+        return (self.__class__, (self.credential, self.id_format))
 
     def __repr__(self):
         return f"{self.encode()}"
 
     def __bytes__(self):
         if self.id_format == IdFormat.CIP129:
-            return self._compute_header_byte() + bytes(self.credential.payload)
+            return self._compute_header_byte() + self._raw
         else:
-            return bytes(self.credential.payload)
+            return self._raw
 
     @property
     def credential_type(self) -> CredentialType:
         """Credential type."""
-        if isinstance(self.credential, VerificationKeyHash):
+        if self._CODE == _KEY_HASH_CODE:
             return CredentialType.KEY_HASH
         else:
             return CredentialType.SCRIPT_HASH
@@ -246,11 +366,7 @@ class GovernanceCredential(StakeCredential):
         elif self.governance_key_type == GovernanceKeyType.DREP:
             prefix = "drep"
 
-        suffix = ""
-        if isinstance(self.credential, VerificationKeyHash):
-            suffix = ""
-        elif isinstance(self.credential, ScriptHash):
-            suffix = "_script"
+        suffix = "" if self._CODE == _KEY_HASH_CODE else "_script"
 
         return prefix + suffix if id_format == IdFormat.CIP105 else prefix
 
@@ -305,11 +421,10 @@ class GovernanceCredential(StakeCredential):
         else:
             raise DecodingException(f"Invalid data length: {len(value)}")
 
-    def to_primitive(self):
-        return [self._CODE, self.credential.to_primitive()]
+
+_G = TypeVar("_G", bound=GovernanceCredential)
 
 
-@dataclass(repr=False)
 class DRepCredential(GovernanceCredential):
     """Represents a Delegate Representative (DRep) credential.
 
@@ -317,9 +432,9 @@ class DRepCredential(GovernanceCredential):
     inheriting from GovernanceCredential.
     """
 
-    governance_key_type: GovernanceKeyType = GovernanceKeyType.DREP
+    __slots__ = ()
 
-    __hash__ = StakeCredential.__hash__
+    governance_key_type: ClassVar[GovernanceKeyType] = GovernanceKeyType.DREP
 
 
 @unique
@@ -339,39 +454,115 @@ class DRepKind(Enum):
     ALWAYS_NO_CONFIDENCE = 3
 
 
-@dataclass(repr=False)
-class DRep(ArrayCBORSerializable):
+# One shared ``(kind, id_format)`` pair per combination, so that a DRep keeps both in
+# a single slot.
+_DREP_META = {(k, f): (k, f) for k in DRepKind for f in IdFormat}
+
+
+class DRep(ImmutableValue, ArrayCBORSerializable):
     """Represents a Delegate Representative (DRep) in the Cardano governance system.
 
-    DReps are entities that can represent stake holders in governance decisions.
+    ``data DRep = DRepKeyHash !(KeyHash DRepRole) | DRepScriptHash !ScriptHash |
+    DRepAlwaysAbstain | DRepAlwaysNoConfidence`` (cardano-ledger-core
+    ``DRep.hs:67-72``).
+
+    Immutable (except the presentation-only ``id_format``) and slotted. The hash is
+    kept as exact ``bytes``; ``credential`` returns a typed hash, a new but equal
+    object on every read. Equality, hashing and ordering are Haskell's derived ones:
+    on the constructor (the :class:`DRepKind` value), then on the hash bytes.
     """
+
+    __slots__ = ("_meta", "_raw")
+
+    _meta: Tuple[DRepKind, IdFormat]
+    """The kind and the id format, as one shared pair (``_DREP_META``)."""
+
+    _raw: Optional[bytes]
+    """The hash, as exact bytes, or ``None`` for the two kinds without one."""
 
     kind: DRepKind
     """The type of DRep (verification key, script hash, always abstain, or always no confidence)"""
 
-    credential: Optional[Union[VerificationKeyHash, ScriptHash]] = field(
-        default=None, metadata={"optional": True}
-    )
+    credential: Optional[Union[VerificationKeyHash, ScriptHash]]
     """The credential associated with this DRep, if applicable"""
 
-    id_format: IdFormat = field(default=IdFormat.CIP129, compare=False)
+    id_format: IdFormat
+    """Id format: presentation only, so it may be changed after construction."""
+
+    _MUTABLE: ClassVar[FrozenSet[str]] = frozenset({"id_format"})
+
+    def __init__(
+        self,
+        kind: DRepKind,
+        credential: Optional[Union[VerificationKeyHash, ScriptHash]] = None,
+        id_format: IdFormat = IdFormat.CIP129,
+    ):
+        _set(self, "_meta", _DREP_META.get((kind, id_format)) or (kind, id_format))
+        if credential is None:
+            _set(self, "_raw", None)
+        else:
+            _set(
+                self,
+                "_raw",
+                _hash_bytes(
+                    (
+                        VerificationKeyHash
+                        if kind is DRepKind.VERIFICATION_KEY_HASH
+                        else ScriptHash
+                    ),
+                    credential,
+                ),
+            )
+
+    @classmethod
+    def _from_raw(cls: Type[DRep], kind: DRepKind, raw: Optional[bytes]) -> DRep:
+        obj = object.__new__(cls)
+        _set(obj, "_meta", _DREP_META[(kind, IdFormat.CIP129)])
+        _set(obj, "_raw", raw)
+        return obj
+
+    @property  # type: ignore[no-redef]
+    def kind(self) -> DRepKind:
+        return self._meta[0]
+
+    @property  # type: ignore[no-redef]
+    def id_format(self) -> IdFormat:
+        return self._meta[1]
+
+    @id_format.setter
+    def id_format(self, id_format: IdFormat) -> None:
+        kind = self._meta[0]
+        _set(self, "_meta", _DREP_META.get((kind, id_format)) or (kind, id_format))
+
+    @property  # type: ignore[no-redef]
+    def credential(self) -> Optional[Union[VerificationKeyHash, ScriptHash]]:
+        raw = self._raw
+        if raw is None:
+            return None
+        if self._meta[0] is DRepKind.VERIFICATION_KEY_HASH:
+            return _typed_hash(VerificationKeyHash, raw)
+        return _typed_hash(ScriptHash, raw)
+
+    def __reduce__(self):
+        return (self.__class__, (self.kind, self.credential, self.id_format))
 
     def __repr__(self):
         return f"{self.encode()}"
 
+    def __eq__(self, other):
+        if not isinstance(other, DRep):
+            return NotImplemented
+        return self._meta[0] == other._meta[0] and self._raw == other._raw
+
     def __hash__(self):
-        return hash(
-            (self.kind, None if self.credential is None else self.credential.payload)
-        )
+        return hash((self._meta[0], self._raw))
 
     def _haskell_ord_key(self):
         # ``data DRep = DRepKeyHash | DRepScriptHash | DRepAlwaysAbstain |
         # DRepAlwaysNoConfidence`` deriving Ord (cardano-ledger-core DRep.hs). The
         # DRepKind values are in that constructor order.
-        return (
-            self.kind.value,
-            b"" if self.credential is None else self.credential.payload,
-        )
+        raw = self._raw
+        return (self._meta[0].value, b"" if raw is None else raw)
 
     def __lt__(self, other):
         if not isinstance(other, DRep):
@@ -394,7 +585,7 @@ class DRep(ArrayCBORSerializable):
         return self._haskell_ord_key() >= other._haskell_ord_key()
 
     def __bytes__(self):
-        if self.credential is not None:
+        if self._raw is not None:
             drep_credential = DRepCredential(
                 credential=self.credential, id_format=self.id_format
             )
@@ -414,25 +605,27 @@ class DRep(ArrayCBORSerializable):
         # ``decodeRecordSum "DRep"``: [0, keyhash], [1, scripthash], [2], [3].
         if kind == DRepKind.VERIFICATION_KEY_HASH:
             check_arity("DRep", values, 2)
-            return cls(
-                kind=kind, credential=VerificationKeyHash.from_primitive(values[1])
+            return cls._from_raw(
+                kind, _hash_bytes_from_primitive(VerificationKeyHash, values[1])
             )
         elif kind == DRepKind.SCRIPT_HASH:
             check_arity("DRep", values, 2)
-            return cls(kind=kind, credential=ScriptHash.from_primitive(values[1]))
+            return cls._from_raw(
+                kind, _hash_bytes_from_primitive(ScriptHash, values[1])
+            )
         elif kind == DRepKind.ALWAYS_ABSTAIN:
             check_arity("DRep", values, 1)
-            return cls(kind=kind)
+            return cls._from_raw(kind, None)
         elif kind == DRepKind.ALWAYS_NO_CONFIDENCE:
             check_arity("DRep", values, 1)
-            return cls(kind=kind)
+            return cls._from_raw(kind, None)
         else:
             raise DeserializeException(f"Invalid DRep type {values[0]}")
 
-    def to_primitive(self):
-        if self.credential is not None:
-            return [self.kind.value, self.credential.to_primitive()]
-        return [self.kind.value]
+    def to_shallow_primitive(self):
+        if self._raw is not None:
+            return [self._meta[0].value, self._raw]
+        return [self._meta[0].value]
 
     def encode(self) -> str:
         """Encode the DRep in Bech32 format.

@@ -3,8 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum, unique
 from fractions import Fraction
-from typing import Any, Callable, Dict, List, Optional, Type, Union
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Type, Union
 
+from pprintpp import pformat
+
+from pycardano._immutable import ImmutableValue, _set
 from pycardano._strict import (
     check_arity,
     check_tag,
@@ -27,7 +30,15 @@ from pycardano.exception import (
     DeserializeException,
     InvalidDataException,
 )
-from pycardano.hash import PolicyHash, ScriptHash, TransactionId, VerificationKeyHash
+from pycardano.hash import (
+    PolicyHash,
+    ScriptHash,
+    TransactionId,
+    VerificationKeyHash,
+    _hash_bytes,
+    _hash_bytes_from_primitive,
+    _typed_hash,
+)
 from pycardano.plutus import ExecutionUnits
 from pycardano.serialization import (
     SET,
@@ -79,13 +90,17 @@ __all__ = [
 class CommitteeColdCredential(GovernanceCredential):
     """Represents a cold credential for a committee member."""
 
-    governance_key_type: GovernanceKeyType = GovernanceKeyType.CC_COLD
+    __slots__ = ()
+
+    governance_key_type: ClassVar[GovernanceKeyType] = GovernanceKeyType.CC_COLD
 
 
 class CommitteeHotCredential(GovernanceCredential):
     """Represents a hot credential for a committee member."""
 
-    governance_key_type: GovernanceKeyType = GovernanceKeyType.CC_HOT
+    __slots__ = ()
+
+    governance_key_type: ClassVar[GovernanceKeyType] = GovernanceKeyType.CC_HOT
 
 
 @unique
@@ -97,12 +112,21 @@ class Vote(Enum):
     ABSTAIN = 2
 
 
-@dataclass(repr=False)
-class GovActionId(ArrayCBORSerializable):
+class GovActionId(ImmutableValue, ArrayCBORSerializable):
     """Represents a unique identifier for a governance action.
 
-    This identifier consists of a transaction ID and an index within that transaction.
+    This identifier consists of a transaction ID and an index within that transaction:
+    ``data GovActionId = GovActionId !TxId !GovActionIx`` deriving ``Eq, Ord``
+    (cardano-ledger-conway ``Governance/Procedures.hs``).
+
+    Immutable and slotted. The transaction id is kept as exact ``bytes``;
+    ``transaction_id`` returns a typed hash, a new but equal object on every read.
     """
+
+    __slots__ = ("_txid", "gov_action_index")
+
+    _txid: bytes
+    """The transaction id, as exact bytes."""
 
     transaction_id: TransactionId
     """The transaction ID where this governance action was submitted"""
@@ -110,9 +134,18 @@ class GovActionId(ArrayCBORSerializable):
     gov_action_index: int
     """The index of this governance action within the transaction (0-65535)"""
 
-    def __post_init__(self):
-        if not 0 <= self.gov_action_index <= 65535:  # uint .size 2
+    def __init__(self, transaction_id: TransactionId, gov_action_index: int):
+        if not 0 <= gov_action_index <= 65535:  # uint .size 2
             raise ValueError("gov_action_index must be between 0 and 65535")
+        _set(self, "_txid", _hash_bytes(TransactionId, transaction_id))
+        _set(self, "gov_action_index", gov_action_index)
+
+    @property  # type: ignore[no-redef]
+    def transaction_id(self) -> TransactionId:
+        return _typed_hash(TransactionId, self._txid)
+
+    def __reduce__(self):
+        return (self.__class__, (self.transaction_id, self.gov_action_index))
 
     @classmethod
     @limit_primitive_type(list, tuple)
@@ -120,18 +153,29 @@ class GovActionId(ArrayCBORSerializable):
         cls: Type[GovActionId], values: Union[list, tuple]
     ) -> GovActionId:
         check_arity("GovActionId", values, 2)
-        return cls(
-            transaction_id=TransactionId.from_primitive(values[0]),
-            # GovActionIx is a Word16 ("expected word16").
-            gov_action_index=word16(values[1], "GovActionIx"),
+        obj = object.__new__(cls)
+        _set(obj, "_txid", _hash_bytes_from_primitive(TransactionId, values[0]))
+        # GovActionIx is a Word16 ("expected word16").
+        _set(obj, "gov_action_index", word16(values[1], "GovActionIx"))
+        return obj
+
+    def to_shallow_primitive(self):
+        return [self._txid, self.gov_action_index]
+
+    def __eq__(self, other):
+        if not isinstance(other, GovActionId):
+            return NotImplemented
+        return (
+            self._txid == other._txid
+            and self.gov_action_index == other.gov_action_index
         )
 
     def __hash__(self):
-        return hash((self.transaction_id, self.gov_action_index))
+        return hash((self._txid, self.gov_action_index))
 
     # ``GovActionId`` derives Ord on (transaction id, index).
     def _haskell_ord_key(self):
-        return (self.transaction_id.payload, self.gov_action_index)
+        return (self._txid, self.gov_action_index)
 
     def __lt__(self, other):
         if not isinstance(other, GovActionId):
@@ -166,7 +210,7 @@ class GovActionId(ArrayCBORSerializable):
 
         try:
             idx_bytes = bytes.fromhex(idx_hex)
-            return self.transaction_id.payload + idx_bytes
+            return self._txid + idx_bytes
         except ValueError as e:
             raise InvalidDataException(f"Error encoding data: {idx_hex}") from e
 
@@ -833,14 +877,44 @@ class VoterType(Enum):
     STAKING_POOL = "staking_pool"
 
 
-@dataclass(repr=False)
-class Voter(ArrayCBORSerializable):
+# The Voter CBOR tag (Conway ``Procedures.hs``): 0/1 a committee hot key/script, 2/3 a
+# DRep key/script, 4 a stake pool.
+_VOTER_TYPES = (
+    VoterType.COMMITTEE_HOT,
+    VoterType.COMMITTEE_HOT,
+    VoterType.DREP,
+    VoterType.DREP,
+    VoterType.STAKING_POOL,
+)
+_VOTER_HASH_TYPES = (
+    VerificationKeyHash,
+    ScriptHash,
+    VerificationKeyHash,
+    ScriptHash,
+    VerificationKeyHash,
+)
+# ``data Voter = CommitteeVoter (Credential ..) | DRepVoter (Credential ..) |
+# StakePoolVoter (KeyHash ..)`` deriving Ord. Inside each constructor, a script
+# credential sorts before a key credential: (constructor, credential rank) per tag.
+_VOTER_ORD = ((0, 1), (0, 0), (1, 1), (1, 0), (2, 1))
+
+
+class Voter(ImmutableValue, ArrayCBORSerializable):
     """Represents a voter in the governance system.
 
     Voters can be committee members, DReps, or stake pool operators.
+
+    Immutable and slotted. The hash is kept as exact ``bytes``; ``credential``
+    returns a typed hash, a new but equal object on every read.
     """
 
-    _CODE: Optional[int] = field(init=False, default=None)
+    __slots__ = ("_CODE", "_raw")
+
+    _CODE: int
+    """The CBOR tag: 0-4, see ``_VOTER_TYPES``."""
+
+    _raw: bytes
+    """The hash, as exact bytes."""
 
     credential: Union[VerificationKeyHash, ScriptHash]
     """The credential identifying the voter"""
@@ -848,26 +922,50 @@ class Voter(ArrayCBORSerializable):
     voter_type: VoterType
     """The type of voter (COMMITTEE_HOT, DREP, or STAKING_POOL)"""
 
-    def __post_init__(self):
-        if self.voter_type == VoterType.COMMITTEE_HOT:
-            if isinstance(self.credential, VerificationKeyHash):
-                self._CODE = 0
-            else:
-                self._CODE = 1
-        elif self.voter_type == VoterType.DREP:
-            if isinstance(self.credential, VerificationKeyHash):
-                self._CODE = 2
-            else:
-                self._CODE = 3
-        elif self.voter_type == VoterType.STAKING_POOL:
-            if not isinstance(self.credential, VerificationKeyHash):
+    def __init__(
+        self,
+        credential: Union[VerificationKeyHash, ScriptHash],
+        voter_type: VoterType,
+    ):
+        is_key = isinstance(credential, VerificationKeyHash)
+        if voter_type == VoterType.COMMITTEE_HOT:
+            code = 0 if is_key else 1
+        elif voter_type == VoterType.DREP:
+            code = 2 if is_key else 3
+        elif voter_type == VoterType.STAKING_POOL:
+            if not is_key:
                 raise ValueError("Staking pool voter must use key hash credential")
-            self._CODE = 4
+            code = 4
         else:
             raise ValueError("Invalid voter_type")
+        _set(self, "_CODE", code)
+        _set(self, "_raw", _hash_bytes(_VOTER_HASH_TYPES[code], credential))
+
+    @property  # type: ignore[no-redef]
+    def credential(self) -> Union[VerificationKeyHash, ScriptHash]:
+        if self._CODE in (1, 3):
+            return _typed_hash(ScriptHash, self._raw)
+        return _typed_hash(VerificationKeyHash, self._raw)
+
+    @property  # type: ignore[no-redef]
+    def voter_type(self) -> VoterType:
+        return _VOTER_TYPES[self._CODE]
+
+    def __reduce__(self):
+        return (self.__class__, (self.credential, self.voter_type))
+
+    def __repr__(self):
+        return pformat(
+            {
+                "_CODE": self._CODE,
+                "credential": self.credential,
+                "voter_type": self.voter_type,
+            },
+            indent=2,
+        )
 
     def to_shallow_primitive(self) -> Primitive:
-        return self._CODE, self.credential
+        return self._CODE, self._raw
 
     @classmethod
     @limit_primitive_type(list, tuple)
@@ -875,36 +973,27 @@ class Voter(ArrayCBORSerializable):
         if not values:
             raise DeserializeException("Size mismatch when decoding Voter: empty array")
         code = check_tag("Voter", values[0])
-        credential: Union[VerificationKeyHash, ScriptHash]
-        if code in (0, 2, 4):
-            check_arity("Voter", values, 2)
-            credential = VerificationKeyHash.from_primitive(values[1])
-        elif code in (1, 3):
-            check_arity("Voter", values, 2)
-            credential = ScriptHash.from_primitive(values[1])
-        else:
+        if not 0 <= code <= 4:
             raise DeserializeException(f"Invalid Voter type {code}")
+        check_arity("Voter", values, 2)
+        obj = object.__new__(cls)
+        _set(obj, "_CODE", code)
+        _set(
+            obj, "_raw", _hash_bytes_from_primitive(_VOTER_HASH_TYPES[code], values[1])
+        )
+        return obj
 
-        voter_type = {
-            0: VoterType.COMMITTEE_HOT,
-            1: VoterType.COMMITTEE_HOT,
-            2: VoterType.DREP,
-            3: VoterType.DREP,
-            4: VoterType.STAKING_POOL,
-        }[code]
-
-        return cls(credential=credential, voter_type=voter_type)
+    def __eq__(self, other):
+        if not isinstance(other, Voter):
+            return NotImplemented
+        return self._CODE == other._CODE and self._raw == other._raw
 
     def __hash__(self):
-        return hash((self._CODE, self.credential))
+        return hash((self._CODE, self._raw))
 
     def _haskell_ord_key(self):
-        # ``data Voter = CommitteeVoter (Credential ..) | DRepVoter (Credential ..) |
-        # StakePoolVoter (KeyHash ..)`` deriving Ord (Conway Procedures.hs). Inside
-        # each constructor, a script credential sorts before a key credential.
-        group = {0: 0, 1: 0, 2: 1, 3: 1, 4: 2}[self._CODE]
-        credential_rank = 0 if self._CODE in (1, 3) else 1
-        return (group, credential_rank, self.credential.payload)
+        group, credential_rank = _VOTER_ORD[self._CODE]
+        return (group, credential_rank, self._raw)
 
     def __lt__(self, other):
         if not isinstance(other, Voter):
