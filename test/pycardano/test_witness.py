@@ -64,7 +64,7 @@ def _wit_cbor(vkey: bytes, sig: bytes) -> bytes:
 
 @pytest.mark.parametrize("size", [0, 63, 65, 128])
 def test_witness_signature_must_be_64_bytes(size):
-    # The Dugite case: Haskell rejects a 63-byte signature at decode
+    # The short-signature case: Haskell rejects a 63-byte signature at decode
     # ("PinnedSizedBytes 64: wrong length").
     with pytest.raises(InvalidByteSizeException):
         VerificationKeyWitness.from_cbor(_wit_cbor(VKEY, bytes(size)))

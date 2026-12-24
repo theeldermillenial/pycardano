@@ -363,7 +363,7 @@ def vectors() -> dict:
     V["valid: vote with anchor"] = tx(body(votes(proc=arr(uint(0), anchor()))))
 
     # --- witnesses: fixed-size bytes and record arity -------------------------------
-    V["vkey-wit sig 63 bytes (Dugite case)"] = tx(
+    V["vkey-wit sig 63 bytes (short-signature case)"] = tx(
         w=wits(set258(arr(bs(VKEY), bs(SIG[:63]))))
     )
     V["vkey-wit sig 65 bytes"] = tx(w=wits(set258(arr(bs(VKEY), bs(SIG + b"\0")))))
