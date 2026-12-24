@@ -927,7 +927,14 @@ class Voter(ImmutableValue, ArrayCBORSerializable):
         credential: Union[VerificationKeyHash, ScriptHash],
         voter_type: VoterType,
     ):
+        # As for credentials, the hash's Python type is the constructor; raw bytes
+        # name neither and are refused.
         is_key = isinstance(credential, VerificationKeyHash)
+        if not is_key and not isinstance(credential, ScriptHash):
+            raise TypeError(
+                "A voter takes a VerificationKeyHash or a ScriptHash, got "
+                f"{type(credential).__name__}"
+            )
         if voter_type == VoterType.COMMITTEE_HOT:
             code = 0 if is_key else 1
         elif voter_type == VoterType.DREP:

@@ -35,6 +35,7 @@ from pycardano.hash import (
 from pycardano.serialization import (
     ArrayCBORSerializable,
     CodedSerializable,
+    IndefiniteList,
     limit_primitive_type,
 )
 
@@ -105,6 +106,20 @@ class Anchor(ImmutableValue, ArrayCBORSerializable):
     def __reduce__(self):
         return (self.__class__, (self.url, self.data_hash))
 
+    @classmethod
+    @limit_primitive_type(list, tuple, IndefiniteList)
+    def from_primitive(
+        cls: Type[Anchor], values: Union[list, tuple, IndefiniteList]
+    ) -> Anchor:
+        # The lenient Python path would keep extra elements as ``unknown_fieldN``
+        # attributes, which an immutable, slotted class cannot hold. Refuse them as
+        # Haskell's ``decodeRecordNamed "Anchor"`` does, with the decode error.
+        if len(values) > 2:
+            check_arity("Anchor", values, 2)
+        # An explicit base call: ``@dataclass(slots=True)`` rebuilds the class, so a
+        # zero-argument ``super()`` here would name the class it replaced.
+        return ArrayCBORSerializable.from_primitive.__func__(cls, values)
+
     def __repr__(self):
         return pformat({"url": self.url, "data_hash": self.data_hash}, indent=2)
 
@@ -119,12 +134,20 @@ _SCRIPT_HASH_CODE = 1
 def _credential_parts(credential: Any) -> Tuple[int, bytes]:
     """The CBOR tag and the exact hash bytes of a credential's hash.
 
-    A ``VerificationKeyHash`` (a ``PoolKeyHash`` included) is a key hash. Anything
-    else is taken as a script hash, as the class did before, and is size-checked as
-    one."""
+    The Python type of the hash is the constructor: a ``VerificationKeyHash`` (a
+    ``PoolKeyHash`` included) makes a ``KeyHashObj``, a ``ScriptHash`` (a ``PolicyId``
+    included) a ``ScriptHashObj``. Raw bytes name neither, and a hash now equals its
+    raw bytes, so taking them as a script hash would build a credential that silently
+    never equals the key credential meant. They are refused, as the class's type
+    check refused them on encoding before."""
     if isinstance(credential, VerificationKeyHash):
         return _KEY_HASH_CODE, bytes(credential)
-    return _SCRIPT_HASH_CODE, _hash_bytes(ScriptHash, credential)
+    if isinstance(credential, ScriptHash):
+        return _SCRIPT_HASH_CODE, bytes(credential)
+    raise TypeError(
+        "A credential takes a VerificationKeyHash or a ScriptHash, got "
+        f"{type(credential).__name__}"
+    )
 
 
 def _decode_credential_parts(name: str, values: Any) -> Tuple[int, bytes]:

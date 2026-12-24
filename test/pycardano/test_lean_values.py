@@ -312,11 +312,13 @@ def test_credential_typed_view_and_construction():
     # A pool key hash is a key hash; a policy id is a script hash.
     assert StakeCredential(PoolKeyHash(raw)) == key
     assert StakeCredential(PolicyId(raw)) == script
-    # As before, anything that is not a key hash is taken as a script hash, and it
-    # is now size-checked as one.
-    assert StakeCredential(raw) == script
-    with pytest.raises(Exception, match="Invalid byte size"):
-        StakeCredential(bytes(27))
+    # Raw bytes name neither constructor: taking them as a script hash would build a
+    # credential that never equals the key credential meant, so they are refused.
+    for value in (raw, bytes(27), raw.hex(), None, TransactionId(bytes(32))):
+        with pytest.raises(TypeError):
+            StakeCredential(value)
+        with pytest.raises(TypeError):
+            DRepCredential(value)
     assert StakeCredential(credential=VerificationKeyHash(raw)) == key
 
 
@@ -637,6 +639,10 @@ def test_voter_key_and_script_with_the_same_bytes_differ():
     )
     with pytest.raises(ValueError):
         Voter(ScriptHash(raw), VoterType.STAKING_POOL)
+    # Raw bytes name neither a key nor a script voter.
+    for voter_type in VoterType:
+        with pytest.raises(TypeError):
+            Voter(raw, voter_type)
 
 
 def test_anchor_is_immutable_and_round_trips():
@@ -656,6 +662,15 @@ def test_anchor_is_immutable_and_round_trips():
     assert "example.com" in repr(anchor)
     with pytest.raises(TypeError):
         hash(anchor)
+    # The Python ``from_primitive`` refuses extra elements with the decode error, as
+    # the CBOR path does (``decodeRecordNamed "Anchor"``); it cannot keep them as
+    # ``unknown_fieldN`` attributes on a slotted, immutable value.
+    primitive = anchor.to_primitive()
+    assert Anchor.from_primitive(primitive) == anchor
+    with pytest.raises(DeserializeException):
+        Anchor.from_primitive(list(primitive) + [1])
+    with pytest.raises(DeserializeException):
+        Anchor.from_cbor(bytes.fromhex("83") + cbor[1:] + b"\x01")
 
 
 # -- Memory shape -------------------------------------------------------------------
