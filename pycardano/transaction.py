@@ -13,13 +13,19 @@ from pprintpp import pformat
 
 from pycardano._immutable import ImmutableValue, _set
 from pycardano._strict import (
+    RECD,
+    RECORD,
+    SUM,
     check_arity,
     check_bytes,
     check_tag,
     decoding_cbor,
     decoding_protocol_version,
+    era_name,
     int64,
+    invalid_key,
     reward_account,
+    size_mismatch,
     word16,
     word64,
     word_hook,
@@ -124,11 +130,18 @@ class TransactionInput(ImmutableValue, ArrayCBORSerializable):
     def from_primitive(
         cls: Type[TransactionInput], values: Union[list, tuple, IndefiniteList]
     ) -> TransactionInput:
-        # ``decodeRecordNamed "TxIn"``: exactly a transaction id and an index.
-        check_arity("TransactionInput", values, 2)
+        # ``decodeRecordNamed "TxIn" (const 2)`` (cardano-ledger-core
+        # ``TxIn.hs:130-135``): exactly a transaction id and an index, a definite or
+        # an indefinite array, its size checked after the fields.
+        if not decoding_cbor():
+            check_arity("TransactionInput", values, 2)
+        elif len(values) < 2:
+            size_mismatch(RECORD, "TxIn", values, 2)
         obj = object.__new__(cls)
         _set(obj, "_txid", _hash_bytes_from_primitive(TransactionId, values[0]))
         _set(obj, "index", word16(values[1], "TxIx"))
+        if decoding_cbor():
+            size_mismatch(RECORD, "TxIn", values, 2)
         return obj
 
     def to_shallow_primitive(self):
@@ -426,6 +439,11 @@ def _decode_mint(value: Any) -> MultiAsset:
 @typechecked
 @dataclass(repr=False)
 class Value(ArrayCBORSerializable):
+    # ``value = coin / [coin, multiasset]``: below protocol version 12 the array is
+    # ``decode (RecD MaryValue ..)`` (cardano-ledger-mary ``Value.hs:299-324``,
+    # ``decodeValuePair``), a definite array of exactly two.
+    _HASKELL_DECODER = (RECD, "")
+
     coin: int = field(default=0, metadata={"object_hook": word_hook(word64, "Coin")})
     """Amount of ADA"""
 
@@ -538,8 +556,27 @@ class _DatumOption(ArrayCBORSerializable):
         type_args: Optional[tuple] = None,
     ) -> _DatumOption:
         # datum_option = [0, hash32] / [1, #6.24(bytes .cbor plutus_data)]
-        check_arity("DatumOption", values, 2)
-        kind = check_tag("DatumOption", values[0])
+        if not decoding_cbor():
+            check_arity("DatumOption", values, 2)
+            kind = check_tag("DatumOption", values[0])
+        else:
+            # ``Summands "Datum"`` (cardano-ledger-core ``Plutus/Data.hs:303-310``):
+            # a definite or an indefinite array; the tag, the field, then the size.
+            if not values:
+                size_mismatch(SUM, "Datum", values, 1)
+            kind = check_tag("DatumOption", values[0])
+            if kind not in (0, 1):
+                raise invalid_key(f"(Datum {era_name()})", kind)
+            if len(values) < 2:
+                size_mismatch(SUM, "Datum", values, 2)
+            option = cls._from_cbor_fields(kind, values[1])
+            size_mismatch(SUM, "Datum", values, 2)
+            return option
+        return cls._from_cbor_fields(kind, values[1])
+
+    @classmethod
+    def _from_cbor_fields(cls, kind: int, value: Primitive) -> _DatumOption:
+        values = [kind, value]
         if kind == 0:
             return _DatumOption(DatumHash.from_primitive(values[1]))
         elif kind == 1:

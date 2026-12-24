@@ -3,16 +3,26 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import ClassVar, List, Type, Union, cast
+from typing import Any, ClassVar, List, Type, Union, cast
 
 from nacl.encoding import RawEncoder
 from nacl.hash import blake2b
 
+from pycardano._strict import (
+    SUM,
+    decoding_cbor,
+    decoding_protocol_version,
+    era_name,
+    invalid_key,
+    size_mismatch,
+)
 from pycardano.exception import DeserializeException
 from pycardano.hash import SCRIPT_HASH_SIZE, ScriptHash, VerificationKeyHash
 from pycardano.serialization import (
     ArrayCBORSerializable,
+    IndefiniteList,
     Primitive,
+    _array_arity,
     limit_primitive_type,
     list_hook,
 )
@@ -44,27 +54,46 @@ class NativeScript(ArrayCBORSerializable):
     _MEMOIZE: ClassVar[bool] = True
 
     @classmethod
-    @limit_primitive_type(list, tuple)
+    @limit_primitive_type(list, tuple, IndefiniteList)
     def from_primitive(
-        cls: Type[NativeScript], value: list
+        cls: Type[NativeScript], value: Union[list, tuple, IndefiniteList]
     ) -> Union[
         ScriptPubkey, ScriptAll, ScriptAny, ScriptNofK, InvalidBefore, InvalidHereAfter
     ]:
-        script_type: int = value[0]
-        if script_type == ScriptPubkey._TYPE:
-            return super(NativeScript, ScriptPubkey).from_primitive(value[1:])
-        elif script_type == ScriptAll._TYPE:
-            return super(NativeScript, ScriptAll).from_primitive(value[1:])
-        elif script_type == ScriptAny._TYPE:
-            return super(NativeScript, ScriptAny).from_primitive(value[1:])
-        elif script_type == ScriptNofK._TYPE:
-            return super(NativeScript, ScriptNofK).from_primitive(value[1:])
-        elif script_type == InvalidBefore._TYPE:
-            return super(NativeScript, InvalidBefore).from_primitive(value[1:])
-        elif script_type == InvalidHereAfter._TYPE:
-            return super(NativeScript, InvalidHereAfter).from_primitive(value[1:])
-        else:
+        script_type = value[0] if value else None
+        script_cls = (
+            _SCRIPT_TYPES.get(script_type) if type(script_type) is int else None
+        )
+        if script_cls is None:
+            if decoding_cbor() and type(script_type) is int:
+                if decoding_protocol_version() < 3:
+                    raise invalid_key(
+                        "(Annotator (MultiSigRaw ShelleyEra))", script_type
+                    )
+                raise invalid_key(
+                    f"(Annotator (TimelockRaw * {era_name()}))", script_type
+                )
             raise DeserializeException(f"Unknown script type indicator: {script_type}")
+        base: Any = super(NativeScript, script_cls)
+        if not decoding_cbor():
+            return base.from_primitive(value[1:])
+        # ``Summands "TimelockRaw"`` (cardano-ledger-allegra ``Scripts.hs:246-259``)
+        # and, for Shelley, ``decodeRecordSum "MultiSig"`` (cardano-ledger-shelley
+        # ``Scripts.hs:271-285``): a definite or an indefinite array; the tag, its
+        # fields, then the size. Shelley's ``MultiSig`` has no time locks: tags 4
+        # and 5 are unknown keys there.
+        if decoding_protocol_version() < 3:
+            if cast(int, script_type) > ScriptNofK._TYPE:
+                raise invalid_key("(Annotator (MultiSigRaw ShelleyEra))", script_type)
+            name = "MultiSig"
+        else:
+            name = "TimelockRaw"
+        size = 1 + _array_arity(script_cls)[1]
+        if len(value) < size:
+            size_mismatch(SUM, name, value, size)
+        script = base.from_primitive(list(value[1:size]))
+        size_mismatch(SUM, name, value, size)
+        return script
 
     def hash(self) -> ScriptHash:
         cbor_bytes = cast(bytes, self.to_cbor())
@@ -207,6 +236,18 @@ class InvalidHereAfter(NativeScript):
 
     after: int
 
+
+_SCRIPT_TYPES = {
+    c._TYPE: c  # type: ignore[attr-defined]
+    for c in (
+        ScriptPubkey,
+        ScriptAll,
+        ScriptAny,
+        ScriptNofK,
+        InvalidBefore,
+        InvalidHereAfter,
+    )
+}
 
 JSON_TAG_TO_INT = {
     ScriptPubkey.json_tag: ScriptPubkey._TYPE,

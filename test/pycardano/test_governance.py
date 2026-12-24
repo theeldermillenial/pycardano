@@ -742,7 +742,10 @@ class TestStrictDecode:
         prefix = "84" + "1864" + "581d" + "e1" + "ab" * 28
         with pytest.raises(DeserializeException, match="exceeds the maximum"):
             ProposalProcedure.from_cbor(prefix + "8301f6820d00" + anchor)
-        with pytest.raises(DeserializeException, match="invalid tag 7"):
+        with pytest.raises(
+            DeserializeException,
+            match=r"\(Int,\(GovAction ConwayEra\)\) not a valid key:\.\nError: 7",
+        ):
             ProposalProcedure.from_cbor(prefix + "8107" + anchor)
 
     def test_anchor_url_bound(self):

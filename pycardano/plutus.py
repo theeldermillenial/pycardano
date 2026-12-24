@@ -17,10 +17,14 @@ from nacl.hash import blake2b
 from typeguard import typechecked, typeguard_ignore
 
 from pycardano._strict import (
+    RECD,
+    RECORD,
     check_arity,
     decoding_cbor,
     decoding_protocol_version,
     ex_units_word,
+    is_indefinite_array,
+    size_mismatch,
     word8,
     word32,
     word_hook,
@@ -1235,7 +1239,11 @@ class RedeemerTag(CBORSerializable, Enum):
 @dataclass(repr=False)
 class ExecutionUnits(ArrayCBORSerializable):
     # Decoded as Word64 and bounded by Int64 (Alonzo Scripts.hs: "values must not
-    # exceed maxBound :: Int64").
+    # exceed maxBound :: Int64"). Below protocol version 12 ``ExUnits`` is ``decode
+    # (RecD ExUnits ..)`` (cardano-ledger-core ``Plutus/ExUnits.hs:208-230``): a
+    # definite array of exactly two.
+    _HASKELL_DECODER = (RECD, "")
+
     mem: int = field(metadata={"object_hook": word_hook(ex_units_word, "ExUnits mem")})
 
     steps: int = field(
@@ -1267,16 +1275,29 @@ class Redeemer(ArrayCBORSerializable):
     ex_units: Optional[ExecutionUnits] = None
 
     @classmethod
-    @limit_primitive_type(list, tuple)
-    def from_primitive(cls: Type[Redeemer], values: list) -> Redeemer:
-        # [tag, index, data, ex_units]
-        check_arity("Redeemer", values, 4)
-        if isinstance(values[2], CBORTag) and cls is Redeemer:
-            values[2] = RawPlutusData.from_primitive(values[2])
-        redeemer = super(Redeemer, cls).from_primitive([values[2], values[3]])
-        redeemer.tag = RedeemerTag.from_primitive(values[0])
+    @limit_primitive_type(list, tuple, IndefiniteList)
+    def from_primitive(
+        cls: Type[Redeemer], values: Union[list, tuple, IndefiniteList]
+    ) -> Redeemer:
+        # [tag, index, data, ex_units]: ``decodeRecordNamed "Redeemer"``
+        # (cardano-ledger-alonzo ``TxWits.hs:605-614``), a definite or an indefinite
+        # array, its size checked after the fields.
+        if decoding_cbor():
+            if len(values) < 4:
+                size_mismatch(RECORD, "Redeemer", values, 4)
+        else:
+            check_arity("Redeemer", values, 4)
+        data = values[2]
+        if isinstance(data, CBORTag) and cls is Redeemer:
+            data = RawPlutusData.from_primitive(data)
+        tag = RedeemerTag.from_primitive(values[0])
         # The index of ``AsIx`` is a ``Word32`` (``decCBOR`` of ``AsIx``).
-        redeemer.index = word32(values[1], "Redeemer index")
+        index = word32(values[1], "Redeemer index")
+        redeemer = super(Redeemer, cls).from_primitive([data, values[3]])
+        if decoding_cbor():
+            size_mismatch(RECORD, "Redeemer", values, 4)
+        redeemer.tag = tag
+        redeemer.index = index
         return redeemer
 
     def _attach_cbor_memo(
@@ -1293,12 +1314,23 @@ class RedeemerKey(ArrayCBORSerializable):
     index: int = field(default=0)
 
     @classmethod
-    @limit_primitive_type(list, tuple)
-    def from_primitive(cls: Type[RedeemerKey], values: list) -> RedeemerKey:
-        check_arity("RedeemerKey", values, 2)
+    @limit_primitive_type(list, tuple, IndefiniteList)
+    def from_primitive(
+        cls: Type[RedeemerKey], values: Union[list, tuple, IndefiniteList]
+    ) -> RedeemerKey:
+        # ``PlutusPurpose AsIx``, ``deriving DecCBOR via CBORGroup``:
+        # ``decodeRecordNamed "CBORGroup"`` (cardano-ledger-binary ``Group.hs:27-35``),
+        # a definite or an indefinite array, its size checked after the fields.
+        if decoding_cbor():
+            if len(values) < 2:
+                size_mismatch(RECORD, "CBORGroup", values, 2)
+        else:
+            check_arity("RedeemerKey", values, 2)
         tag = RedeemerTag.from_primitive(values[0])
         # The index of ``AsIx`` is a ``Word32`` (``decCBOR`` of ``AsIx``).
         index = word32(values[1], "Redeemer index")
+        if decoding_cbor():
+            size_mismatch(RECORD, "CBORGroup", values, 2)
         return cls(tag, index)
 
     def __eq__(self, other):
@@ -1317,9 +1349,21 @@ class RedeemerValue(ArrayCBORSerializable):
     ex_units: ExecutionUnits
 
     @classmethod
-    @limit_primitive_type(list, tuple)
-    def from_primitive(cls: Type[RedeemerValue], values: list) -> RedeemerValue:
-        check_arity("RedeemerValue", values, 2)
+    @limit_primitive_type(list, tuple, IndefiniteList)
+    def from_primitive(
+        cls: Type[RedeemerValue], values: Union[list, tuple, IndefiniteList]
+    ) -> RedeemerValue:
+        if decoding_cbor():
+            # ``(annData, exUnits) <- decCBOR`` (cardano-ledger-alonzo
+            # ``TxWits.hs:588-592``): the pair decoder, cborg's ``decodeListLenOf 2``,
+            # takes a definite array of exactly two.
+            if is_indefinite_array(values):
+                raise DeserializeException("expected list len")
+            if len(values) != 2:
+                raise DeserializeException("expected list of length 2")
+        else:
+            check_arity("RedeemerValue", values, 2)
+        values = list(values)
         if isinstance(values[0], CBORTag) and cls is RedeemerValue:
             values[0] = RawPlutusData.from_primitive(values[0])
         return super(RedeemerValue, cls).from_primitive([values[0], values[1]])

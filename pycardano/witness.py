@@ -9,12 +9,14 @@ from typing import Any, List, Optional, Type, Union
 from pprintpp import pformat
 
 from pycardano._strict import (
+    RECORD,
     InvalidByteSizeException,
     check_arity,
     check_bytes,
     decode_context,
     decoding_cbor,
     decoding_protocol_version,
+    size_mismatch,
 )
 from pycardano.cbor import FrozenDict
 from pycardano.exception import DeserializeException
@@ -93,13 +95,18 @@ class VerificationKeyWitness(ArrayCBORSerializable):
             )
 
     @classmethod
-    @limit_primitive_type(list, tuple)
+    @limit_primitive_type(list, tuple, IndefiniteList)
     def from_primitive(
-        cls: Type[VerificationKeyWitness], values: Union[list, tuple]
+        cls: Type[VerificationKeyWitness], values: Union[list, tuple, IndefiniteList]
     ) -> VerificationKeyWitness:
-        # ``decodeRecordNamed "WitVKey" (const 2)``: exactly [vkey, signature].
-        check_arity("WitVKey", values, 2)
-        return cls(
+        # ``decodeRecordNamed "WitVKey" (const 2)`` (cardano-ledger-core
+        # ``Keys/WitVKey.hs:106-110``): exactly [vkey, signature], a definite or an
+        # indefinite array, its size checked after the fields.
+        if not decoding_cbor():
+            check_arity("WitVKey", values, 2)
+        elif len(values) < 2:
+            size_mismatch(RECORD, "WitVKey", values, 2)
+        witness = cls(
             vkey=VerificationKey.from_primitive(
                 check_bytes("WitVKey vkey", values[0], ED25519_VKEY_SIZE)
             ),
@@ -107,6 +114,9 @@ class VerificationKeyWitness(ArrayCBORSerializable):
                 "WitVKey signature", values[1], ED25519_SIGNATURE_SIZE
             ),
         )
+        if decoding_cbor():
+            size_mismatch(RECORD, "WitVKey", values, 2)
+        return witness
 
     def to_shallow_primitive(self) -> Union[list, tuple]:
         """Convert to a shallow primitive representation."""
@@ -168,15 +178,20 @@ class BootstrapWitness(ArrayCBORSerializable):
             )
 
     @classmethod
-    @limit_primitive_type(list, tuple)
+    @limit_primitive_type(list, tuple, IndefiniteList)
     def from_primitive(
-        cls: Type[BootstrapWitness], values: Union[list, tuple]
+        cls: Type[BootstrapWitness], values: Union[list, tuple, IndefiniteList]
     ) -> BootstrapWitness:
-        check_arity("BootstrapWitness", values, 4)
+        # ``decodeRecordNamed "BootstrapWitness" (const 4)``: a definite or an
+        # indefinite array, its size checked after the fields.
+        if not decoding_cbor():
+            check_arity("BootstrapWitness", values, 4)
+        elif len(values) < 4:
+            size_mismatch(RECORD, "BootstrapWitness", values, 4)
         chain_code = check_bytes("BootstrapWitness chain code", values[2])
         if decoding_cbor() and decoding_protocol_version() >= 12:
             check_bytes("BootstrapWitness chain code", chain_code, 32)
-        return cls(
+        witness = cls(
             vkey=VerificationKey.from_primitive(
                 check_bytes("BootstrapWitness vkey", values[0], ED25519_VKEY_SIZE)
             ),
@@ -186,6 +201,9 @@ class BootstrapWitness(ArrayCBORSerializable):
             chain_code=chain_code,
             attributes=check_bytes("BootstrapWitness attributes", values[3]),
         )
+        if decoding_cbor():
+            size_mismatch(RECORD, "BootstrapWitness", values, 4)
+        return witness
 
     def to_shallow_primitive(self) -> list:
         return [
@@ -308,6 +326,7 @@ def _memoized_datums(
         (spans or CBORSpans(data)).items(start),
         partial(_redecode_datum, version),
         own_decode=True,
+        by_original_bytes=True,
     )
     return _with_memo(
         datums, data, start, end, partial(_redecode_witness_field, 4, version)
@@ -439,6 +458,7 @@ class TransactionWitnessSet(MapCBORSerializable):
                     spans.items(value_start),
                     lambda raw: NativeScript.from_cbor(raw, protocol_version=version),
                     spans=spans,
+                    by_original_bytes=True,
                 )
             elif key == 4 and self.plutus_data is not None:
                 # Every datum is ``Data`` (plutus-core ``decodeData``).
