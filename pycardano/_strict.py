@@ -375,6 +375,13 @@ def dns_name(value: Any, what: str = "DnsName") -> Any:
 ACCOUNT_ADDRESS_SIZE = 29
 
 
+def _is_indefinite(value: bytes) -> bool:
+    # Imported here: pycardano.serialization imports this module.
+    from pycardano.serialization import IndefiniteByteString
+
+    return isinstance(value, IndefiniteByteString)
+
+
 def show_header(header: int) -> str:
     """``show`` of an address ``Header`` (cardano-ledger-core ``Address.hs:543-544``):
     ``"0b"`` and the binary digits, without leading zeros (``showIntAtBase 2``)."""
@@ -389,11 +396,14 @@ def reward_account(value: Any) -> Any:
     or script hash follows, and nothing may be left over. Used for withdrawals, pool
     reward accounts, proposal return accounts and treasury withdrawals. The error
     texts are Haskell's (``guardLength``, ``decodeHash``, ``ensureBufIsConsumed``);
-    a value that is not a byte string fails as cborg's ``decodeBytes`` does.
+    a value that is not a definite-length byte string fails as cborg's
+    ``decodeByteArray`` does.
     """
     if not decoding_cbor():
         return value
-    if not isinstance(value, bytes):
+    # ``decCBOR @ShortByteString`` is cborg's ``decodeByteArray``: a definite-length
+    # byte string. An indefinite-length one arrives as an ``IndefiniteByteString``.
+    if not isinstance(value, bytes) or _is_indefinite(value):
         raise DeserializeException("expected string")
     if not value:
         raise DeserializeException("Decoding Header: Not enough bytes for decoding")

@@ -94,7 +94,7 @@ _ADDRESS_TEXT = re.compile(
     r"|Invalid header for the account address: "
     r'|DecoderError(DeserialiseFailure|Leftover) "Address" '
 )
-# The rows where a text string stands for an address: cborg's ``decodeBytes``.
+# The rows where a text string stands for an address: cborg's ``decodeByteArray``.
 _TEXT_ADDRESS_ROWS = {
     "output address as bech32 text (bad checksum)",
     "output address as valid bech32 text",
@@ -109,12 +109,17 @@ def _haskell_text(vector) -> str:
     return read_haskell_string(m.group(1)) if m else ""
 
 
+# Other items where address bytes are due (an indefinite-length byte string among
+# them): cborg's ``decodeByteArray`` again.
+_ITEM_ROWS = "s5 address item "
+
 ADDRESS_ROWS = [
     v
     for v in VECTORS
     if not v["haskell_ok"]
     and (
         v["name"] in _TEXT_ADDRESS_ROWS
+        or v["name"].startswith(_ITEM_ROWS)
         or _ADDRESS_TEXT.match(_haskell_text(v)) is not None
     )
 ]
@@ -126,7 +131,10 @@ def test_address_rows_cover_every_stage_5_rejection():
     accepted = {v["name"] for v in VECTORS if v["haskell_ok"]}
     assert stage5 - accepted <= rows
     assert _TEXT_ADDRESS_ROWS <= rows
-    assert len(rows) > 120
+    items = {v["name"] for v in ADDRESS_ROWS if v["name"].startswith(_ITEM_ROWS)}
+    assert len(items) == 14
+    assert {_row(name) for name in items} == {"expected string"}
+    assert len(rows) > 150
 
 
 @pytest.mark.parametrize("vector", ADDRESS_ROWS, ids=lambda v: v["name"])

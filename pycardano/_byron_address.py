@@ -45,6 +45,7 @@ BYRON_ADDRESS_HEADER = 0x82
 
 _TRIPLE = "((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType)"
 _ADDRESS_HASH_SIZE = 28
+_MAX_INT = (1 << 63) - 1
 
 # GHC.Show.showLitChar: the names of the control characters below space.
 _ASCII_NAMES = (
@@ -137,7 +138,9 @@ class _Reader:
 
     def _count(self, major: int, expected: str) -> Tuple[int, int, int]:
         m, ai, value, end = self._head()
-        if m != major or value < 0:
+        # A string, list or map length is an ``Int``: cborg refuses one above
+        # ``maxBound``, as a token of the wrong kind.
+        if m != major or value < 0 or (major in (2, 4, 5) and value > _MAX_INT):
             self.fail(expected)
         return value, ai, end
 

@@ -4624,6 +4624,232 @@
    "haskell_ok": false,
    "haskell_txid": null,
    "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 121 \"Invalid header for the account address: 0b11100010\")"
+  },
+  {
+   "name": "s5 address item output uint",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182051a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 46 \"expected string\")"
+  },
+  {
+   "name": "s5 address item output null",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182f61a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 46 \"expected string\")"
+  },
+  {
+   "name": "s5 address item output array",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182801a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 46 \"expected string\")"
+  },
+  {
+   "name": "s5 address item output map",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182a01a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 46 \"expected string\")"
+  },
+  {
+   "name": "s5 address item output tag 24",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182d818581d61abababababababababababababababababababababababababababab1a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 46 \"expected string\")"
+  },
+  {
+   "name": "s5 address item output indefinite bytes",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000181825f4561abababab5818ababababababababababababababababababababababababff1a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 46 \"expected string\")"
+  },
+  {
+   "name": "s5 address item output indefinite bytes, one chunk",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000181825f581d61ababababababababababababababababababababababababababababff1a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 46 \"expected string\")"
+  },
+  {
+   "name": "s5 address item map output indefinite bytes",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000181a2005f4561abababab5818ababababababababababababababababababababababababff011a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 47 \"expected string\")"
+  },
+  {
+   "name": "s5 address item collateral return indefinite bytes",
+   "cbor": "84a400d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d4010825f4561abababab5818ababababababababababababababababababababababababff1a001e8480a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected string\")"
+  },
+  {
+   "name": "s5 address item output indefinite bytes at mary",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000181825f4561abababab5818ababababababababababababababababababababababababff05021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 43 \"expected string\")",
+   "era": "mary",
+   "protocol_version": 4
+  },
+  {
+   "name": "s5 address item withdrawal account indefinite bytes",
+   "cbor": "84a400d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d4005a15f45e1abababab5818ababababababababababababababababababababababababff01a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected string\")"
+  },
+  {
+   "name": "s5 address item pool reward account indefinite bytes",
+   "cbor": "84a400d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d4004d90102818a03581cabababababababababababababababababababababababababababab5820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd001a1443fd00d81e8201025f45e1abababab5818ababababababababababababababababababababababababffd9010281581cabababababababababababababababababababababababababababab80f6a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 170 \"expected string\")"
+  },
+  {
+   "name": "s5 address item proposal return account indefinite bytes",
+   "cbor": "84a400d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d4014d90102818418645f45e1abababab5818ababababababababababababababababababababababababff81068261615820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcda100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected string\")"
+  },
+  {
+   "name": "s5 address item treasury withdrawal account indefinite bytes",
+   "cbor": "84a400d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d4014d9010281841864581de1abababababababababababababababababababababababababababab8302a15f45e1abababab5818ababababababababababababababababababababababababff01f68261615820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcda100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 130 \"expected string\")"
+  },
+  {
+   "name": "s5 byron payload list length 2^63 - 1",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583382d81858299b7fffffffffffffff581cababababababababababababababababababababababababababababa0001ac5aee02b1a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 99 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 51 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 9 \\\\\\\"expected list of length 3\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron payload attributes map length 2^63 - 1",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583582d818582b83581cababababababababababababababababababababababababababababbb7fffffffffffffff0140001a65233b6a1a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 101 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 53 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 43 \\\\\\\"end of input\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron payload root length 2^63 - 1",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583282d8185828835b7fffffffffffffffababababababababababababababababababababababababababababa0001aaf6115a41a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 50 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 10 \\\\\\\"end of input\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron payload attributes value length 2^63 - 1",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583682d818582c83581cababababababababababababababababababababababababababababa1055b7fffffffffffffff00001a303ff5eb1a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 102 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 54 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 42 \\\\\\\"end of input\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron payload attributes derivation path length 2^63 - 1",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583682d818582c83581cababababababababababababababababababababababababababababa101495b7fffffffffffffff001a7664ed091a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 102 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 54 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 43 \\\\\\\"Deserialisation failure while decoding HDAddressPayload.\\\\\\\\nCBOR failed with error: DeserialiseFailure 9 \\\\\\\\\\\\\\\"end of input\\\\\\\\\\\\\\\"\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron bytes length 2^63 - 1",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182582e82d8185b7fffffffffffffff83581cababababababababababababababababababababababababababababa000001a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 94 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 12 \\\"end of input\\\")\")"
+  },
+  {
+   "name": "s5 byron payload list length 2^63",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583382d81858299b8000000000000000581cababababababababababababababababababababababababababababa0001a46f46f4f1a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 99 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 51 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 0 \\\\\\\"expected list len\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron payload attributes map length 2^63",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583582d818582b83581cababababababababababababababababababababababababababababbb80000000000000000140001a93c855f81a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 101 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 53 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 31 \\\\\\\"expected map len\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron payload root length 2^63",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583282d8185828835b8000000000000000ababababababababababababababababababababababababababababa0001a76e9e23d1a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 50 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 1 \\\\\\\"expected string\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron payload attributes value length 2^63",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583682d818582c83581cababababababababababababababababababababababababababababa1055b800000000000000000001a62773c3e1a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 102 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 54 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 33 \\\\\\\"expected bytes\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron payload attributes derivation path length 2^63",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583682d818582c83581cababababababababababababababababababababababababababababa101495b8000000000000000001a564f0eba1a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 102 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 54 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 43 \\\\\\\"Deserialisation failure while decoding HDAddressPayload.\\\\\\\\nCBOR failed with error: DeserialiseFailure 0 \\\\\\\\\\\\\\\"expected bytes\\\\\\\\\\\\\\\"\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron bytes length 2^63",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182582e82d8185b800000000000000083581cababababababababababababababababababababababababababababa000001a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 94 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 3 \\\"expected bytes\\\")\")"
+  },
+  {
+   "name": "s5 byron payload list length 2^64 - 1",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583382d81858299bffffffffffffffff581cababababababababababababababababababababababababababababa0001a0f52e6df1a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 99 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 51 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 0 \\\\\\\"expected list len\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron payload attributes map length 2^64 - 1",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583582d818582b83581cababababababababababababababababababababababababababababbbffffffffffffffff0140001a12c20ef51a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 101 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 53 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 31 \\\\\\\"expected map len\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron payload root length 2^64 - 1",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583282d8185828835bffffffffffffffffababababababababababababababababababababababababababababa0001a02a19d0b1a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 50 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 1 \\\\\\\"expected string\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron payload attributes value length 2^64 - 1",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583682d818582c83581cababababababababababababababababababababababababababababa1055bffffffffffffffff00001ad63afcea1a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 102 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 54 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 33 \\\\\\\"expected bytes\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron payload attributes derivation path length 2^64 - 1",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182583682d818582c83581cababababababababababababababababababababababababababababa101495bffffffffffffffff001a1031ed461a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 102 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 54 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 43 \\\\\\\"Deserialisation failure while decoding HDAddressPayload.\\\\\\\\nCBOR failed with error: DeserialiseFailure 0 \\\\\\\\\\\\\\\"expected bytes\\\\\\\\\\\\\\\"\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s5 byron bytes length 2^64 - 1",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182582e82d8185bffffffffffffffff83581cababababababababababababababababababababababababababababa000001a001e8480021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 94 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 3 \\\"expected bytes\\\")\")"
   }
  ]
 }

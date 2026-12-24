@@ -12,6 +12,7 @@ import binascii
 import os
 import typing
 from enum import Enum
+from functools import wraps
 from typing import Any, Optional, Type, Union
 
 import base58
@@ -30,6 +31,8 @@ from pycardano.hash import VERIFICATION_KEY_HASH_SIZE, ScriptHash, VerificationK
 from pycardano.network import Network
 from pycardano.serialization import (
     CBORSerializable,
+    IndefiniteByteString,
+    _ShapeMismatch,
     dumps,
     limit_primitive_type,
     loads,
@@ -216,6 +219,24 @@ class PointerAddress(CBORSerializable):
 # ``Address.hs:655-675``), so a reward address is not an output address.
 
 _SHELLEY_HEADER_UNUSED_BITS = 0b10001110
+
+
+def _cbor_address_item(func):
+    """In CBOR an address is ``decCBOR @ShortByteString`` (``fromCborBothAddr``,
+    ``Address.hs:459-503``), cborg's ``decodeByteArray``: anything but a
+    definite-length byte string, an indefinite-length one included, fails with
+    cborg's "expected string". A text string fails in ``from_primitive``."""
+
+    @wraps(func)
+    def wrapper(cls, value):
+        if decoding_cbor():
+            if not isinstance(value, (bytes, str)):
+                raise _ShapeMismatch("expected string")
+            if isinstance(value, IndefiniteByteString):
+                raise DeserializeException("expected string")
+        return func(cls, value)
+
+    return wrapper
 
 
 def _varint_strict(
@@ -530,6 +551,7 @@ class Address(CBORSerializable):
         return bytes(self)
 
     @classmethod
+    @_cbor_address_item
     @limit_primitive_type(bytes, str)
     def from_primitive(cls: Type[Address], value: Union[bytes, str]) -> Address:
         # Convert string to bytes

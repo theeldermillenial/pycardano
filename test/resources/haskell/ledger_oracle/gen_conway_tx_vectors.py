@@ -2355,6 +2355,131 @@ def stage5_vectors() -> dict:
     account("27-byte hash", b"\xe1" + PKH[:27])
     account("trailing byte", b"\xe1" + PKH + b"\x00")
     account("network 2", b"\xe2" + PKH)
+
+    # An address or account address is ``decCBOR @ShortByteString``, cborg's
+    # ``decodeByteArray``: anything but a definite-length byte string fails with
+    # "expected string", an indefinite-length byte string included.
+    def item(name, raw, era=CONWAY):
+        V[f"s5 address item {name}"] = (raw, era)
+
+    def chunks(b):
+        return b"\x5f" + bs(b[:5]) + bs(b[5:]) + b"\xff"
+
+    for name, x in (
+        ("uint", uint(5)),
+        ("null", NULL),
+        ("array", arr()),
+        ("map", mp()),
+        ("tag 24", tag(24, bs(ADDR))),
+        ("indefinite bytes", chunks(ADDR)),
+        ("indefinite bytes, one chunk", b"\x5f" + bs(ADDR) + b"\xff"),
+    ):
+        item(f"output {name}", tx(body(outputs=arr(arr(x, uint(2_000_000))))))
+    out_map = mp((uint(0), chunks(ADDR)), (uint(1), uint(2_000_000)))
+    item("map output indefinite bytes", tx(body(outputs=arr(out_map))))
+    item(
+        "collateral return indefinite bytes",
+        tx(body((uint(16), arr(chunks(ADDR), uint(2_000_000))))),
+    )
+    item(
+        "output indefinite bytes at mary",
+        arr(
+            mp(
+                (uint(0), arr(txin())),
+                (uint(1), arr(arr(chunks(ADDR), uint(5)))),
+                (uint(2), uint(200_000)),
+                (uint(3), uint(1_000)),
+            ),
+            untagged_wits(),
+            NULL,
+        ),
+        MARY,
+    )
+    item(
+        "withdrawal account indefinite bytes",
+        tx(body((uint(5), mp((chunks(REWARD), uint(1)))))),
+    )
+    item(
+        "pool reward account indefinite bytes",
+        tx(
+            body(
+                certs(
+                    arr(
+                        uint(3),
+                        bs(PKH),
+                        bs(H32),
+                        uint(0),
+                        uint(340_000_000),
+                        tag(30, arr(uint(1), uint(2))),
+                        chunks(REWARD),
+                        set258(bs(PKH)),
+                        arr(),
+                        NULL,
+                    )
+                )
+            )
+        ),
+    )
+    item(
+        "proposal return account indefinite bytes",
+        tx(
+            body(
+                (
+                    uint(20),
+                    set258(arr(uint(100), chunks(REWARD), arr(uint(6)), anchor())),
+                )
+            )
+        ),
+    )
+    item(
+        "treasury withdrawal account indefinite bytes",
+        tx(
+            body(
+                (
+                    uint(20),
+                    set258(
+                        arr(
+                            uint(100),
+                            bs(REWARD),
+                            arr(uint(2), mp((chunks(REWARD), uint(1))), NULL),
+                            anchor(),
+                        )
+                    ),
+                )
+            )
+        ),
+    )
+
+    # cborg refuses a string, list or map length above ``maxBound :: Int`` as a token
+    # of the wrong kind; 2^63 - 1 itself is a length (and the input ends).
+    for name, big in (
+        ("2^63 - 1", b"\x1b" + ((1 << 63) - 1).to_bytes(8, "big")),
+        ("2^63", b"\x1b" + (1 << 63).to_bytes(8, "big")),
+        ("2^64 - 1", b"\x1b" + b"\xff" * 8),
+    ):
+        payload(
+            f"list length {name}",
+            bytes([0x80 | big[0]]) + big[1:] + bs(PKH) + mp() + uint(0),
+        )
+        attrs(
+            f"map length {name}", bytes([0xA0 | big[0]]) + big[1:] + uint(1) + bs(b"")
+        )
+        payload(
+            f"root length {name}",
+            byron_payload(root=bytes([0x40 | big[0]]) + big[1:] + PKH),
+        )
+        attrs(
+            f"value length {name}",
+            mp((uint(5), bytes([0x40 | big[0]]) + big[1:] + b"\x00")),
+        )
+        attrs(
+            f"derivation path length {name}",
+            mp((uint(1), bs(bytes([0x40 | big[0]]) + big[1:]))),
+        )
+        out_addr(
+            f"byron bytes length {name}",
+            b"\x82\xd8\x18" + bytes([0x40 | big[0]]) + big[1:] + good + uint(0),
+        )
     return V
 
 
