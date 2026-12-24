@@ -519,6 +519,11 @@ A list of types that could be encoded by
 """
 
 
+class _ShapeMismatch(DeserializeException):
+    """A value of the wrong Python type for a decoder (a list where a map is due, and
+    so on). In a union it says only that this alternative does not apply."""
+
+
 def limit_primitive_type(*allowed_types):
     """
     A helper function to validate primitive type given to from_primitive class methods
@@ -533,7 +538,7 @@ def limit_primitive_type(*allowed_types):
                 allowed_types_str = [
                     allowed_type.__name__ for allowed_type in allowed_types
                 ]
-                raise DeserializeException(
+                raise _ShapeMismatch(
                     f"{allowed_types_str} typed value is required for deserialization. Got {type(value)}: {value}"
                 )
             return func(cls, value)
@@ -2066,7 +2071,7 @@ def _build_decode_plan(t: typing.Type) -> Callable[[Any], Any]:
             # value (immutable decode); the original feat/cbor2 path normalized it to a
             # ``list``. IndefiniteList is a list subclass and is preserved as-is.
             if not isinstance(v, (list, tuple, IndefiniteList)):
-                raise DeserializeException(f"Expected type list but got {type(v)}")
+                raise _ShapeMismatch(f"Expected type list but got {type(v)}")
             restored = [_sub(w) for w in v]
             if isinstance(v, tuple):
                 return list(restored)
@@ -2113,7 +2118,7 @@ def _build_decode_plan(t: typing.Type) -> Callable[[Any], Any]:
                 v = resolve_duplicate_keys(v, _what)
             # Tolerate the cbor2 6.x ``frozendict`` for maps nested in a CBORTag value.
             if not isinstance(v, (dict, FrozenDict)):
-                raise DeserializeException(f"Expected dict type but got {type(v)}")
+                raise _ShapeMismatch(f"Expected dict type but got {type(v)}")
             return {_kp(key): _vp(val) for key, val in v.items()}
 
         if (
@@ -2129,17 +2134,45 @@ def _build_decode_plan(t: typing.Type) -> Callable[[Any], Any]:
     if has_origin and (origin is Union or origin is Optional):
         t_args = t.__args__
         sub_plans = [_decode_plan(a) for a in t_args]
+        present = [p for a, p in zip(t_args, sub_plans) if a is not type(None)]
+        if len(present) == 1 and len(sub_plans) == 2:
+            # ``Optional[X]``: a value that is not None can only be an X, so X's own
+            # error is the error (as Haskell's ``decodeNullStrictMaybe`` and
+            # optional record fields report the field decoder's failure).
+            def plan_optional(v, _present=present[0]):
+                return None if v is None else _present(v)
+
+            return plan_optional
 
         def plan_union(v, _subs=sub_plans, _t_args=t_args):
+            errors = []
             for sub in _subs:
                 try:
                     return sub(v)
-                except DeserializeException:
+                except _ShapeMismatch:
                     pass
-            raise DeserializeException(
+                except DeserializeException as e:
+                    errors.append(e)
+            if len(errors) == 1:
+                # Only one alternative takes a value of this shape: its error is the
+                # error (a set field's tagged array, say, is no plain list).
+                raise errors[0]
+            raise (DeserializeException if errors else _ShapeMismatch)(
                 f"Cannot deserialize object: \n{v}\n in any valid type from {_t_args}."
             )
 
+        codes = [getattr(a, "_CODE", None) if isclass(a) else None for a in t_args]
+        if all(type(c) is int for c in codes) and len(set(codes)) == len(codes):
+            # A sum of coded records (certificates): the tag selects the alternative,
+            # as Haskell's ``decodeRecordSum`` does, and its own error is the error.
+            def plan_coded(v, _by_code=dict(zip(codes, sub_plans)), _any=plan_union):
+                if isinstance(v, (list, tuple)) and v and type(v[0]) is int:
+                    sub = _by_code.get(v[0])
+                    if sub is not None:
+                        return sub(v)
+                return _any(v)
+
+            return plan_coded
         return plan_union
 
     if isclass(t) and issubclass(t, IndefiniteList):
@@ -2163,9 +2196,7 @@ def _build_decode_plan(t: typing.Type) -> Callable[[Any], Any]:
         def plan_primitive(v, _t=t):
             if isinstance(v, _t):
                 return v
-            raise DeserializeException(
-                f"Cannot deserialize object: \n{v}\n to type {_t}."
-            )
+            raise _ShapeMismatch(f"Cannot deserialize object: \n{v}\n to type {_t}.")
 
         return plan_primitive
 

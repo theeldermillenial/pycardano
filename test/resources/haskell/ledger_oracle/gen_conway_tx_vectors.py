@@ -12,7 +12,9 @@ the stage-3 vectors (``s3``) cover governance actions, addresses, pool registrat
 and bootstrap witnesses, Conway at 10 or Babbage at 7. The stage-4 vectors (``s4``)
 cover repeated map keys, the transaction array, redeemer indexes, the update field
 and the Plutus data and metadata bounds, and also use Shelley (2), Allegra (3) and
-Mary (4). For the accepted stage-2 to stage-4 vectors the oracle also decodes the
+Mary (4). The stage-5 vectors (``s5``) cover the address error texts: Shelley
+headers, the Byron decoder and account addresses. For the accepted stage-2 to
+stage-5 vectors the oracle also decodes the
 witness set (kind ``witnesses``) and the auxiliary data (kind ``auxdata``) and
 returns their hashes over the original bytes, and the expected datum and native
 script hashes are computed from the vector's own bytes. A vector Haskell
@@ -2126,6 +2128,236 @@ def stage4_vectors() -> dict:
     return V
 
 
+# --- stage 5: address error texts ---------------------------------------------------
+#
+# Every malformed address below is rejected by Haskell with a text the fork
+# reproduces exactly (test_address_error_text.py): the Shelley header shown as
+# ``Show Header`` shows it (``Address.hs:543-544``), the Byron decoder that the
+# header 0x82 selects (``Address.hs:655-675, 695-703``) with cborg's and
+# cardano-ledger-binary's texts, and the account address texts
+# (``Address.hs:933-948``). The accepted rows pin what the Byron decoder lets
+# through (non-minimal heads, unknown attributes).
+
+
+def byron_addr(
+    payload: bytes, crc: bytes = None, tag_head: bytes = b"\xd8\x18"
+) -> bytes:
+    """``[tag 24 (bytes payload), crc]`` with the CRC32 of the payload by default."""
+    import zlib
+
+    return b"\x82" + tag_head + bs(payload) + (crc or uint(zlib.crc32(payload)))
+
+
+def byron_payload(root: bytes = None, attrs: bytes = None, typ: bytes = None) -> bytes:
+    """``[root, attributes, address type]``, a valid key address by default."""
+    return arr(
+        root if root is not None else bs(PKH),
+        attrs if attrs is not None else mp(),
+        typ if typ is not None else uint(0),
+    )
+
+
+def stage5_vectors() -> dict:
+    import zlib
+
+    V = {}
+    good = byron_payload()
+
+    def out_addr(name, addr, era=CONWAY):
+        if era == CONWAY:
+            raw = tx(body(outputs=arr(out(addr=bs(addr)))))
+        elif era == BABBAGE:
+            raw = tx(
+                body(outputs=arr(out(addr=bs(addr))), inputs=arr(txin())),
+                untagged_wits(),
+            )
+        else:
+            raw = arr(
+                mp(
+                    (uint(0), arr(txin())),
+                    (uint(1), arr(out(addr=bs(addr)))),
+                    (uint(2), uint(200_000)),
+                    (uint(3), uint(1_000)),
+                ),
+                untagged_wits(),
+                NULL,
+            )
+        V[f"s5 {name}"] = (raw, era)
+
+    def payload(name, p):
+        out_addr(f"byron payload {name}", byron_addr(p))
+
+    def attrs(name, a):
+        payload(f"attributes {name}", byron_payload(attrs=a))
+
+    # Shelley headers below 0x80 show without leading zeros.
+    for h_ in (0x02, 0x0E, 0x80, 0x83):
+        out_addr(f"shelley header {h_:#04x}", bytes([h_]) + PKH + PKH)
+    out_addr("shelley header 0x02 at babbage", bytes([0x02]) + PKH + PKH, BABBAGE)
+    out_addr("shelley header 0x02 at mary", bytes([0x02]) + PKH + PKH, MARY)
+
+    # The header 0x82 selects the Byron decoder, whatever follows it.
+    out_addr("byron lone header", b"\x82")
+    out_addr("byron lone header at babbage", b"\x82", BABBAGE)
+    out_addr("byron lone header at mary", b"\x82", MARY)
+    out_addr("byron header then uint", b"\x82\x00")
+    out_addr("byron header then break", b"\x82\xff")
+    out_addr("byron header then reserved head", b"\x82\x1c")
+    out_addr("byron header then cut uint16", b"\x82\x19")
+    out_addr("byron header then cut tag", b"\x82\xd8")
+    out_addr("byron tag only", b"\x82\xd8\x18")
+    out_addr("byron bytes head cut", b"\x82\xd8\x18\x58")
+    out_addr("byron bytes payload cut", b"\x82\xd8\x18\x58\x21" + good[:10])
+    out_addr("byron bytes reserved head", b"\x82\xd8\x18\x5c" + good)
+    out_addr("byron untagged payload", b"\x82" + bs(good) + uint(zlib.crc32(good)))
+    out_addr("byron tag 25", byron_addr(good, tag_head=b"\xd8\x19"))
+    out_addr("byron tag 0", b"\x82\xc0\x00")
+    out_addr("byron tag 24 on uint", b"\x82\xd8\x18\x05\x00")
+    out_addr("byron tag 24 on text", b"\x82\xd8\x18" + text("ab") + uint(0))
+    out_addr(
+        "byron tag 24 on indefinite bytes",
+        b"\x82\xd8\x18\x5f" + bs(good) + b"\xff" + uint(zlib.crc32(good)),
+    )
+    out_addr("byron crc missing", b"\x82\xd8\x18" + bs(good))
+    out_addr("byron crc cut", b"\x82\xd8\x18" + bs(good) + b"\x1a\x00")
+    out_addr("byron crc text", byron_addr(good, text("a")))
+    out_addr("byron crc 2^32", byron_addr(good, uint(1 << 32)))
+    out_addr("byron crc negative", byron_addr(good, nint(-1)))
+    out_addr("byron crc reserved head", byron_addr(good, b"\x1c"))
+    out_addr("byron crc wrong", byron_addr(good, uint(1)))
+    out_addr(
+        "byron crc wrong and bad payload",
+        byron_addr(byron_payload(typ=uint(7)), uint(5)),
+    )
+    out_addr("byron crc wrong and trailing byte", byron_addr(good, uint(5)) + b"\x00")
+    for name, tail in (
+        ("NUL", b"\x00"),
+        ("SOH DEL", b"\x01\x7f"),
+        ("high, quote, backslash, newline", b"\x80\xff\x22\x5c\x0a\x41"),
+        ("SOH then digit", b"\x01\x32"),
+        ("SO then H", b"\x0e\x48"),
+        ("high then digit", b"\xc8\x35"),
+        ("DEL then digit", b"\x7f\x31"),
+        ("every control character", bytes(range(33))),
+    ):
+        out_addr(f"byron trailing bytes {name}", byron_addr(good) + tail)
+    out_addr("byron trailing byte at mary", byron_addr(good) + b"\x00", MARY)
+    payload("not a list", uint(1))
+    payload("list of 4", arr(bs(PKH), mp(), uint(0), uint(0)))
+    payload("indefinite list", b"\x9f" + bs(PKH) + mp() + uint(0) + b"\xff")
+    payload("reserved list head", b"\x9c" + bs(PKH) + mp() + uint(0))
+    payload("empty", b"")
+    payload("cut", good[:-1])
+    payload("trailing byte", good + b"\x00")
+    payload("root text", byron_payload(root=text("a" * 28)))
+    payload("root uint", byron_payload(root=uint(5)))
+    payload("root 29 bytes", byron_payload(root=bs(PKH + b"\x00")))
+    payload("root 0 bytes", byron_payload(root=bs(b"")))
+    payload("root indefinite", byron_payload(root=b"\x5f" + bs(PKH) + b"\xff"))
+    payload("root bytes cut", b"\x83\x58\x1c" + PKH[:3])
+    for name, t in (
+        ("text", text("a")),
+        ("256", uint(256)),
+        ("negative", nint(-1)),
+        ("null", b"\xf6"),
+        ("1", uint(1)),
+        ("3", uint(3)),
+        ("7", uint(7)),
+        ("24", uint(24)),
+        ("0 in one extra byte", b"\x18\x00"),
+        ("2 in two extra bytes", b"\x19\x00\x02"),
+        ("2 in eight extra bytes", b"\x1b" + (2).to_bytes(8, "big")),
+        ("300 in eight extra bytes", b"\x1b" + (300).to_bytes(8, "big")),
+    ):
+        payload(f"type {name}", byron_payload(typ=t))
+    payload("type 7 and trailing byte", byron_payload(typ=uint(7)) + b"\x00")
+    attrs("as a list", arr())
+    attrs("indefinite map", b"\xbf\xff")
+    attrs("key text", mp((text("a"), bs(b""))))
+    attrs("key 300", mp((uint(300), bs(b""))))
+    attrs("value uint", mp((uint(5), uint(0))))
+    attrs("value indefinite bytes", mp((uint(5), b"\x5f\x41\x00\xff")))
+    attrs("repeated key", mp((uint(5), bs(b"")), (uint(5), bs(b""))))
+    attrs("keys descending", mp((uint(6), bs(b"")), (uint(5), bs(b""))))
+    attrs(
+        "repeated key then bad value",
+        mp((uint(5), bs(b"")), (uint(5), bs(b"")), (uint(6), uint(1))),
+    )
+    attrs("map cut", b"\xa2" + uint(5) + bs(b""))
+    for name, v in (
+        ("trailing byte", b"\x00\x00"),
+        ("text", text("a")),
+        ("empty", b""),
+        ("2^33", uint(1 << 33)),
+        ("negative", nint(-1)),
+        ("1 in four extra bytes", b"\x1a\x00\x00\x00\x01"),
+        ("1 in two extra bytes", b"\x19\x00\x01"),
+        ("5 in one extra byte", b"\x18\x05"),
+        ("5 in eight extra bytes", b"\x1b" + (5).to_bytes(8, "big")),
+    ):
+        attrs(f"network magic {name}", mp((uint(2), bs(v))))
+    for name, v in (
+        ("uint", uint(3)),
+        ("trailing byte", bs(b"a") + b"\x00"),
+        ("indefinite bytes", b"\x5f\x41\x00\xff"),
+        ("empty", b""),
+        ("non-minimal length", b"\x58\x01\x00"),
+    ):
+        attrs(f"derivation path {name}", mp((uint(1), bs(v))))
+    attrs(
+        "derivation path and network magic both bad",
+        mp((uint(1), bs(uint(3))), (uint(2), bs(b""))),
+    )
+    attrs(
+        "bad derivation path, bad key 5 value",
+        mp((uint(1), bs(uint(3))), (uint(5), uint(0))),
+    )
+    payload(
+        "bad derivation path and type 7",
+        byron_payload(attrs=mp((uint(1), bs(uint(3)))), typ=uint(7)),
+    )
+    # Accepted: the Byron decoder does not ask for minimal heads outside the
+    # canonical decoders, and keeps unknown attributes.
+    out_addr("valid byron", byron_addr(good))
+    out_addr("valid byron at mary", byron_addr(good), MARY)
+    payload("valid redeem type", byron_payload(typ=uint(2)))
+    attrs("valid unknown key 5", mp((uint(5), bs(b"\x00"))))
+    attrs("valid network magic", mp((uint(2), bs(uint(1097911063)))))
+    attrs("valid derivation path", mp((uint(1), bs(bs(b"xyz")))))
+    attrs("valid key 5 in two extra bytes", mp((b"\x19\x00\x05", bs(b""))))
+    attrs("valid value length non-minimal", mp((uint(5), b"\x58\x01\x00")))
+    attrs("valid map head non-minimal", b"\xb8\x00")
+    payload("valid list head non-minimal", b"\x98\x03" + bs(PKH) + mp() + uint(0))
+    payload("valid root length non-minimal", byron_payload(root=b"\x59\x00\x1c" + PKH))
+    out_addr(
+        "valid byron crc non-minimal",
+        byron_addr(good, b"\x1b" + zlib.crc32(good).to_bytes(8, "big")),
+    )
+    out_addr(
+        "valid byron tag in eight extra bytes",
+        byron_addr(good, tag_head=b"\xdb" + (24).to_bytes(8, "big")),
+    )
+    out_addr(
+        "valid byron payload length non-minimal",
+        b"\x82\xd8\x18\x59\x00" + bytes([len(good)]) + good + uint(zlib.crc32(good)),
+    )
+
+    def account(name, a):
+        V[f"s5 withdrawal account {name}"] = (
+            tx(body((uint(5), mp((bs(a), uint(1)))))),
+            CONWAY,
+        )
+
+    account("empty", b"")
+    account("header only", b"\xe1")
+    account("header 0x82", b"\x82")
+    account("header 0x02", bytes([0x02]) + PKH)
+    account("27-byte hash", b"\xe1" + PKH[:27])
+    account("trailing byte", b"\xe1" + PKH + b"\x00")
+    account("network 2", b"\xe2" + PKH)
+    return V
+
+
 # --- independent CBOR item boundaries (for the expected hashes) --------------------
 
 
@@ -2277,6 +2509,7 @@ def build() -> dict:
     V.update(stage2_vectors())
     V.update(stage3_vectors())
     V.update(stage4_vectors())
+    V.update(stage5_vectors())
     answers = ask_oracle([("tx", era, pv, raw) for raw, (era, pv) in V.values()])
     vectors_out = []
     part_requests = []
@@ -2295,7 +2528,7 @@ def build() -> dict:
             # Haskell re-encodes the transaction array: a definite array, with the
             # is-valid flag even when it was sent without.
             entry["haskell_reencode"] = a["canonical_reencode"]
-        if a["ok"] and name.startswith(("s2 ", "s3 ", "s4 ")):
+        if a["ok"] and name.startswith(("s2 ", "s3 ", "s4 ", "s5 ")):
             hashes = expected_hashes(raw)
             for kind in ("witnesses", "auxdata"):
                 if f"{kind}_cbor" in hashes:

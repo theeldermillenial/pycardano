@@ -766,12 +766,11 @@ class Withdrawals(DictCBORSerializable):
 def _decode_withdrawals(value: Any) -> Withdrawals:
     # ``Withdrawals (Map AccountAddress Coin)``: each key is a strict account address
     # (``fromCborAccountAddress``, cardano-ledger-core ``Address.hs:913-916``) and
-    # each amount a ``Word64``.
-    withdrawals = Withdrawals.from_primitive(value)
-    for account, amount in withdrawals.items():
-        reward_account(account, "Withdrawals account")
+    # each amount a ``Word64``, decoded in the map's order before the map is built.
+    for account, amount in value.items() if hasattr(value, "items") else ():
+        reward_account(account)
         word64(amount, "Withdrawal amount")
-    return withdrawals
+    return Withdrawals.from_primitive(value)
 
 
 def _decode_update(value: Any) -> Any:

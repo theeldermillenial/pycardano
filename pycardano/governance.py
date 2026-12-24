@@ -697,12 +697,12 @@ class TreasuryWithdrawal(DictCBORSerializable):
 
 
 def _decode_treasury_withdrawals(value: Any) -> TreasuryWithdrawal:
-    # ``Map AccountAddress Coin``: strict account addresses and ``Word64`` amounts.
-    withdrawals = TreasuryWithdrawal.from_primitive(value)
-    for account, amount in withdrawals.items():
-        reward_account(account, "TreasuryWithdrawals account")
+    # ``Map AccountAddress Coin``: strict account addresses and ``Word64`` amounts,
+    # decoded in the map's order before the map is built.
+    for account, amount in value.items() if hasattr(value, "items") else ():
+        reward_account(account)
         word64(amount, "TreasuryWithdrawals amount")
-    return withdrawals
+    return TreasuryWithdrawal.from_primitive(value)
 
 
 @dataclass(repr=False)
@@ -1076,7 +1076,7 @@ def _decode_gov_action(value: Any) -> Any:
 
 def _decode_proposal_reward_account(value: Any) -> bytes:
     # ``pProcReturnAddr :: AccountAddress`` (``fromCborAccountAddress``).
-    reward_account(value, "ProposalProcedure return account")
+    reward_account(value)
     if not isinstance(value, bytes):
         raise DeserializeException(
             f"ProposalProcedure return account: expected bytes, got "

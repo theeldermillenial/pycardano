@@ -18,7 +18,8 @@ import base58
 from cbor2 import CBORTag
 from typing_extensions import override
 
-from pycardano._strict import decoding_cbor, decoding_protocol_version
+from pycardano._byron_address import BYRON_ADDRESS_HEADER, decode_byron_address_cbor
+from pycardano._strict import decoding_cbor, decoding_protocol_version, show_header
 from pycardano.crypto.bech32 import decode, encode
 from pycardano.exception import (
     DecodingException,
@@ -295,7 +296,7 @@ def _decode_shelley_address_cbor(cls: Type[Address], data: bytes) -> Address:
     if header & _SHELLEY_HEADER_UNUSED_BITS:
         raise DeserializeException(
             f"Decoding Shelley Address: Invalid header. Unused bits are not suppose "
-            f"to be set: {header:#010b}"
+            f"to be set: {show_header(header)}"
         )
     network = Network(header & 0x01)
     payment_cls = ScriptHash if header & 0x10 else VerificationKeyHash
@@ -536,7 +537,8 @@ class Address(CBORSerializable):
             # A bech32 or base58 string is a Python convenience. In CBOR an address
             # is a byte string, and Haskell refuses a text string there.
             if decoding_cbor():
-                raise DeserializeException("Address: expected bytes, got a text string")
+                # cborg's text for a text string where bytes were expected.
+                raise DeserializeException("expected string")
             # Check for Byron Base58 prefixes (common Byron patterns)
             if value.startswith(("Ae2td", "Ddz")):
                 return cls._from_byron_base58(value)
@@ -550,6 +552,14 @@ class Address(CBORSerializable):
                     return cls._from_byron_base58(original_str)
                 except Exception as e:
                     raise DecodingException(f"Failed to decode address string: {e}")
+
+        if decoding_cbor():
+            # ``decodeAddrStateLenientT`` (``Address.hs:655-675``): the header byte
+            # 0x82 selects the Byron decoder, whatever follows it; any other header
+            # is a Shelley address.
+            if value[:1] == bytes((BYRON_ADDRESS_HEADER,)):
+                return cls._from_byron_parts(*decode_byron_address_cbor(value))
+            return _decode_shelley_address_cbor(cls, value)
 
         # At this point, value is always bytes. Check if it's a Byron address (CBOR
         # with tag 24) by its prefix before any speculative ``loads`` — see
@@ -567,9 +577,6 @@ class Address(CBORSerializable):
             except Exception:
                 # Not Byron CBOR (general CBOR decode error), continue with Shelley
                 pass
-
-        if decoding_cbor():
-            return _decode_shelley_address_cbor(cls, value)
 
         # Shelley address decoding (existing logic)
         header = value[0]
@@ -713,7 +720,19 @@ class Address(CBORSerializable):
         if byron_type not in (0, 2):
             raise DecodingException(f"Byron type must be 0 or 2, got {byron_type}")
 
-        # Create Address instance with Byron fields
+        return cls._from_byron_parts(
+            payload_hash, attributes, byron_type, crc32_checksum
+        )
+
+    @classmethod
+    def _from_byron_parts(
+        cls: Type[Address],
+        payload_hash: bytes,
+        attributes: dict,
+        byron_type: int,
+        crc32_checksum: int,
+    ) -> Address:
+        """A Byron address from its decoded root, attributes, type and CRC."""
         addr = cls.__new__(cls)
         addr._payment_part = None
         addr._staking_part = None
