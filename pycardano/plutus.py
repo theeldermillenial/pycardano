@@ -1293,6 +1293,9 @@ class Redeemer(ArrayCBORSerializable):
         tag = RedeemerTag.from_primitive(values[0])
         # The index of ``AsIx`` is a ``Word32`` (``decCBOR`` of ``AsIx``).
         index = word32(values[1], "Redeemer index")
+        if decoding_cbor() and values[3] is None:
+            # ``ExUnits`` is a record (``decode (RecD ExUnits ..)``), never null.
+            raise DeserializeException("expected list len or indef")
         redeemer = super(Redeemer, cls).from_primitive([data, values[3]])
         if decoding_cbor():
             size_mismatch(RECORD, "Redeemer", values, 4)

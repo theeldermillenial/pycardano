@@ -154,6 +154,7 @@ def test_indefinite_record_rows_exist_for_every_site():
         "value in ",
         "value at mary",
         "shelley-ma aux data",
+        "review babbage update",
     )
     sites = {n[: -len(" def")] for n in ROWS if n.endswith(" def")}
     assert len(sites) > 80
@@ -217,3 +218,68 @@ def test_same_certificate_twice_is_refused_in_conway_and_kept_in_babbage():
     # pycardano names the field the set is in.
     assert str(info.value).endswith(": " + _haskell_text(conway))
     assert len(_decode(babbage).transaction_body.certificates) == 2
+
+
+# The rows of the stage-6 review (``_stage6_review_vectors``), refused ones whose
+# Haskell text pycardano does not write, with the reason. The verdicts agree.
+REVIEW_TEXT_NOT_MATCHED = {
+    "s6 review redeemer map ex units null": "the map value's own union error",
+    "s6 review redeemer map repeated key, first ex units null": "the same",
+    "mint repeated": "pycardano names the Int64 domain of a mint quantity",
+    "output repeated": "pycardano names the Word64 domain of an asset quantity",
+    "update epoch null": "pycardano names the Word64 domain of an EpochNo",
+}
+
+REVIEW_ROWS = [
+    pytest.param(v, id=name)
+    for name, v in ROWS.items()
+    if name.startswith("s6 review ")
+    and not v["haskell_ok"]
+    and not any(k in name for k in REVIEW_TEXT_NOT_MATCHED)
+]
+
+
+def test_review_rows_cover_legacy_outputs_of_every_era():
+    texts = {_haskell_text(p.values[0]) for p in REVIEW_ROWS}
+    for fragment in (
+        # ``decodeRecordNamed "ShelleyTxOut" (const 2)``, below version 5.
+        "Size mismatch when decoding Record ShelleyTxOut.\nExpected 3, but found 2.",
+        "An error occured while decoding ShelleyTxOut.\nError: Excess terms in array",
+        # ``AlonzoTxOut`` (versions 5 and 6) and Babbage's ``oldTxOut``.
+        "An error occured while decoding txout.\nError: wrong number of terms in txout",
+        "An error occured while decoding txout.\nError: Excess terms in txout",
+        "An error occured while decoding TxOut.\nError: Wrong number of terms in TxOut",
+        "An error occured while decoding TxOut.\nError: Excess terms in TxOut",
+        # A null datum hash, a null ``ExUnits`` and the Shelley ``Update`` (``RecD``).
+        "expected bytes",
+        "expected list len or indef",
+        "An error occured while decoding RecD.\nError: Excess terms in array",
+        # The dropped entry of a repeated redeemer key decodes too.
+        "expected list of length 2",
+        "expected list len",
+    ):
+        assert fragment in texts, fragment
+
+
+@pytest.mark.parametrize("vector", REVIEW_ROWS)
+def test_review_row_error_text_is_haskells(vector):
+    with pytest.raises(Exception) as info:
+        _decode(vector)
+    assert str(info.value) == _haskell_text(vector)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "s6 review redeemer map repeated key, first short value",
+        "s6 review mint repeated policy, first quantity 2^63 at babbage",
+        "s6 review output repeated policy, first quantity -1 at mary",
+    ],
+)
+def test_dropped_entry_of_a_repeated_key_still_decodes(name):
+    # Haskell decodes every pair of a map before ``Map.fromList`` keeps the last
+    # entry of a key, so a malformed entry that a later one replaces is an error.
+    v = ROWS[name]
+    assert not v["haskell_ok"]
+    with pytest.raises(Exception):
+        _decode(v)

@@ -427,14 +427,19 @@ def _decode_cost_models(value: Any) -> Any:
     a map from a ``Word8`` language to a list of ``Int64``; unknown languages and any
     number of parameters are kept (the rules check them later). It is a ``Map``
     (``decodeMap``), so a repeated language is refused from version 9."""
+    items: Any
     if type(value) is DuplicateKeyMap:
+        # Every pair decodes; ``Map.fromList`` keeps the last entry of a language.
+        items = value.pairs
         value = resolve_duplicate_keys(value, "CostModels")
-    if not isinstance(value, (dict, FrozenDict)):
+    elif isinstance(value, (dict, FrozenDict)):
+        items = value.items()
+    else:
         raise DeserializeException(
             f"CostModels: expected a map, got {type(value).__name__}"
         )
     out: Dict[int, List[int]] = {}
-    for language, params in value.items():
+    for language, params in items:
         word8(language, "CostModels language")
         if not isinstance(params, (list, tuple, IndefiniteList)):
             raise DeserializeException(

@@ -2119,7 +2119,11 @@ def _build_decode_plan(t: typing.Type) -> Callable[[Any], Any]:
 
         def plan_dict(v, _kp=key_plan, _vp=val_plan, _what=str(t)):
             if type(v) is DuplicateKeyMap:
+                pairs = v.pairs
                 v = resolve_duplicate_keys(v, _what)
+                if decoding_cbor():
+                    # Every pair decodes; the last entry of a key is kept.
+                    return {_kp(key): _vp(val) for key, val in pairs}
             # Tolerate the cbor2 6.x ``frozendict`` for maps nested in a CBORTag value.
             if not isinstance(v, (dict, FrozenDict)):
                 raise _ShapeMismatch(f"Expected dict type but got {type(v)}")
@@ -2766,10 +2770,17 @@ class DictCBORSerializable(CBORSerializable):
         Raises:
             DeserializeException: When the object could not be restored from primitives.
         """
+        items: Iterable[typing.Tuple[Any, Any]]
         if type(value) is DuplicateKeyMap:
+            pairs = cast(DuplicateKeyMap, value).pairs
             value = cls._resolve_duplicate_keys(cast(DuplicateKeyMap, value))
+            # Haskell decodes every pair before ``Map.fromList`` keeps the last
+            # entry of a key, so the entries it drops must decode too.
+            items = pairs if decoding_cbor() else value.items()
+        else:
+            items = value.items()
         restored = cls()
-        for k, v in value.items():
+        for k, v in items:
             k = (
                 cls.KEY_TYPE.from_primitive(k)  # type: ignore
                 if isclass(cls.KEY_TYPE) and issubclass(cls.KEY_TYPE, CBORSerializable)

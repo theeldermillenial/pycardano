@@ -10944,6 +10944,541 @@
    "haskell_ok": false,
    "haskell_txid": null,
    "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 91 \"DecoderErrorDeserialiseFailure \\\"Address\\\" (DeserialiseFailure 43 \\\"Deserialisation failure while decoding ((AbstractHash Blake2b_224 Address'),(Attributes AddrAttributes),AddrType).\\\\nCBOR failed with error: DeserialiseFailure 30 \\\\\\\"An error occured while decoding AbstractHash.\\\\\\\\nError: Bytes not expected length\\\\\\\"\\\")\")"
+  },
+  {
+   "name": "s6 review legacy output def 1",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018181581d61abababababababababababababababababababababababababababab021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 46 \"An error occured while decoding TxOut.\\nError: Wrong number of terms in TxOut\")"
+  },
+  {
+   "name": "s6 review legacy output def 1 at alonzo",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018181581d61abababababababababababababababababababababababababababab021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 43 \"An error occured while decoding txout.\\nError: wrong number of terms in txout\")",
+   "era": "alonzo",
+   "protocol_version": 6
+  },
+  {
+   "name": "s6 review legacy output def 1 at babbage",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018181581d61abababababababababababababababababababababababababababab021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 43 \"An error occured while decoding TxOut.\\nError: Wrong number of terms in TxOut\")",
+   "era": "babbage",
+   "protocol_version": 7
+  },
+  {
+   "name": "s6 review legacy output def 1 at shelley",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018181581d61abababababababababababababababababababababababababababab021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 75 \"Size mismatch when decoding Record ShelleyTxOut.\\nExpected 1, but found 2.\")",
+   "era": "shelley",
+   "protocol_version": 2
+  },
+  {
+   "name": "s6 review legacy output def 1 at mary",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018181581d61abababababababababababababababababababababababababababab021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 75 \"Size mismatch when decoding Record ShelleyTxOut.\\nExpected 1, but found 2.\")",
+   "era": "mary",
+   "protocol_version": 4
+  },
+  {
+   "name": "s6 review legacy output def 3 hash",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018183581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": true,
+   "haskell_txid": "89004dd10c27b042c5d0f51f3fc04eb3e1b16861d70c0340ce61cf9ec8b86622",
+   "haskell_error": null,
+   "haskell_witnesses_hash": "e9327e90d60680458ec94c887061f7f69cfed808d6dba76c6e4da4c0ec67106c"
+  },
+  {
+   "name": "s6 review legacy output def 3 hash at alonzo",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018183581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": true,
+   "haskell_txid": "cdc70f102aff556af560934e670fe2d61a69ed2aa1988670ef7bef83c8a7538e",
+   "haskell_error": null,
+   "era": "alonzo",
+   "protocol_version": 6,
+   "haskell_witnesses_hash": "06c1ccc6e9db4d8c82771fa7b0baee2ee4fb5eb7644dcade9dc201ca7fef0865"
+  },
+  {
+   "name": "s6 review legacy output def 3 hash at babbage",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018183581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": true,
+   "haskell_txid": "cdc70f102aff556af560934e670fe2d61a69ed2aa1988670ef7bef83c8a7538e",
+   "haskell_error": null,
+   "era": "babbage",
+   "protocol_version": 7,
+   "haskell_witnesses_hash": "06c1ccc6e9db4d8c82771fa7b0baee2ee4fb5eb7644dcade9dc201ca7fef0865"
+  },
+  {
+   "name": "s6 review legacy output def 3 hash at shelley",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018183581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"Size mismatch when decoding Record ShelleyTxOut.\\nExpected 3, but found 2.\")",
+   "era": "shelley",
+   "protocol_version": 2
+  },
+  {
+   "name": "s6 review legacy output def 3 hash at mary",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018183581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"Size mismatch when decoding Record ShelleyTxOut.\\nExpected 3, but found 2.\")",
+   "era": "mary",
+   "protocol_version": 4
+  },
+  {
+   "name": "s6 review legacy output def 3 null",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018183581d61abababababababababababababababababababababababababababab1a001e8480f6021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 82 \"expected bytes\")"
+  },
+  {
+   "name": "s6 review legacy output def 3 null at alonzo",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018183581d61abababababababababababababababababababababababababababab1a001e8480f6021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"expected bytes\")",
+   "era": "alonzo",
+   "protocol_version": 6
+  },
+  {
+   "name": "s6 review legacy output def 3 null at babbage",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018183581d61abababababababababababababababababababababababababababab1a001e8480f6021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"expected bytes\")",
+   "era": "babbage",
+   "protocol_version": 7
+  },
+  {
+   "name": "s6 review legacy output def 3 null at shelley",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018183581d61abababababababababababababababababababababababababababab1a001e8480f6021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"Size mismatch when decoding Record ShelleyTxOut.\\nExpected 3, but found 2.\")",
+   "era": "shelley",
+   "protocol_version": 2
+  },
+  {
+   "name": "s6 review legacy output def 3 null at mary",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018183581d61abababababababababababababababababababababababababababab1a001e8480f6021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"Size mismatch when decoding Record ShelleyTxOut.\\nExpected 3, but found 2.\")",
+   "era": "mary",
+   "protocol_version": 4
+  },
+  {
+   "name": "s6 review legacy output def 4",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018184581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd5820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 46 \"An error occured while decoding TxOut.\\nError: Wrong number of terms in TxOut\")"
+  },
+  {
+   "name": "s6 review legacy output def 4 at alonzo",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018184581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd5820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 43 \"An error occured while decoding txout.\\nError: wrong number of terms in txout\")",
+   "era": "alonzo",
+   "protocol_version": 6
+  },
+  {
+   "name": "s6 review legacy output def 4 at babbage",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018184581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd5820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 43 \"An error occured while decoding TxOut.\\nError: Wrong number of terms in TxOut\")",
+   "era": "babbage",
+   "protocol_version": 7
+  },
+  {
+   "name": "s6 review legacy output def 4 at shelley",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018184581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd5820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"Size mismatch when decoding Record ShelleyTxOut.\\nExpected 4, but found 2.\")",
+   "era": "shelley",
+   "protocol_version": 2
+  },
+  {
+   "name": "s6 review legacy output def 4 at mary",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018184581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd5820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"Size mismatch when decoding Record ShelleyTxOut.\\nExpected 4, but found 2.\")",
+   "era": "mary",
+   "protocol_version": 4
+  },
+  {
+   "name": "s6 review legacy output indef 2",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e8480ff021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": true,
+   "haskell_txid": "45efeac3b01c3042caaf5a3a49cf73de1cc0c0f2ca854e8ae8d9384946b1e668",
+   "haskell_error": null,
+   "haskell_witnesses_hash": "e9327e90d60680458ec94c887061f7f69cfed808d6dba76c6e4da4c0ec67106c"
+  },
+  {
+   "name": "s6 review legacy output indef 2 at alonzo",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e8480ff021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": true,
+   "haskell_txid": "25d43d3fd85050f5cee29eebb09467fbacf31f9c4d4b838287357777d5e66626",
+   "haskell_error": null,
+   "era": "alonzo",
+   "protocol_version": 6,
+   "haskell_witnesses_hash": "06c1ccc6e9db4d8c82771fa7b0baee2ee4fb5eb7644dcade9dc201ca7fef0865"
+  },
+  {
+   "name": "s6 review legacy output indef 2 at babbage",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e8480ff021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": true,
+   "haskell_txid": "25d43d3fd85050f5cee29eebb09467fbacf31f9c4d4b838287357777d5e66626",
+   "haskell_error": null,
+   "era": "babbage",
+   "protocol_version": 7,
+   "haskell_witnesses_hash": "06c1ccc6e9db4d8c82771fa7b0baee2ee4fb5eb7644dcade9dc201ca7fef0865"
+  },
+  {
+   "name": "s6 review legacy output indef 2 at shelley",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e8480ff021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": true,
+   "haskell_txid": "6d50f1a6cbd75fcb9afc63e398289cbd4dffbad367b7a0a6427e6e3e507725d4",
+   "haskell_error": null,
+   "era": "shelley",
+   "protocol_version": 2,
+   "haskell_witnesses_hash": "06c1ccc6e9db4d8c82771fa7b0baee2ee4fb5eb7644dcade9dc201ca7fef0865"
+  },
+  {
+   "name": "s6 review legacy output indef 2 at mary",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e8480ff021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": true,
+   "haskell_txid": "6d50f1a6cbd75fcb9afc63e398289cbd4dffbad367b7a0a6427e6e3e507725d4",
+   "haskell_error": null,
+   "era": "mary",
+   "protocol_version": 4,
+   "haskell_witnesses_hash": "06c1ccc6e9db4d8c82771fa7b0baee2ee4fb5eb7644dcade9dc201ca7fef0865"
+  },
+  {
+   "name": "s6 review legacy output indef 3 hash",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdff021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": true,
+   "haskell_txid": "83778509c2f04a0a8af8858a74236af328a049430e24cb2db0cb33757b90bf3b",
+   "haskell_error": null,
+   "haskell_witnesses_hash": "e9327e90d60680458ec94c887061f7f69cfed808d6dba76c6e4da4c0ec67106c"
+  },
+  {
+   "name": "s6 review legacy output indef 3 hash at alonzo",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdff021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": true,
+   "haskell_txid": "3ee2635d18765c8753207d32ba98c379adf0044c05fd5609218206a253d62c25",
+   "haskell_error": null,
+   "era": "alonzo",
+   "protocol_version": 6,
+   "haskell_witnesses_hash": "06c1ccc6e9db4d8c82771fa7b0baee2ee4fb5eb7644dcade9dc201ca7fef0865"
+  },
+  {
+   "name": "s6 review legacy output indef 3 hash at babbage",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdff021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": true,
+   "haskell_txid": "3ee2635d18765c8753207d32ba98c379adf0044c05fd5609218206a253d62c25",
+   "haskell_error": null,
+   "era": "babbage",
+   "protocol_version": 7,
+   "haskell_witnesses_hash": "06c1ccc6e9db4d8c82771fa7b0baee2ee4fb5eb7644dcade9dc201ca7fef0865"
+  },
+  {
+   "name": "s6 review legacy output indef 3 hash at shelley",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdff021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"An error occured while decoding ShelleyTxOut.\\nError: Excess terms in array\")",
+   "era": "shelley",
+   "protocol_version": 2
+  },
+  {
+   "name": "s6 review legacy output indef 3 hash at mary",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdff021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"An error occured while decoding ShelleyTxOut.\\nError: Excess terms in array\")",
+   "era": "mary",
+   "protocol_version": 4
+  },
+  {
+   "name": "s6 review legacy output indef 3 null",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e8480f6ff021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 82 \"expected bytes\")"
+  },
+  {
+   "name": "s6 review legacy output indef 3 null at alonzo",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e8480f6ff021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"expected bytes\")",
+   "era": "alonzo",
+   "protocol_version": 6
+  },
+  {
+   "name": "s6 review legacy output indef 3 null at babbage",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e8480f6ff021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"expected bytes\")",
+   "era": "babbage",
+   "protocol_version": 7
+  },
+  {
+   "name": "s6 review legacy output indef 3 null at shelley",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e8480f6ff021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"An error occured while decoding ShelleyTxOut.\\nError: Excess terms in array\")",
+   "era": "shelley",
+   "protocol_version": 2
+  },
+  {
+   "name": "s6 review legacy output indef 3 null at mary",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e8480f6ff021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"An error occured while decoding ShelleyTxOut.\\nError: Excess terms in array\")",
+   "era": "mary",
+   "protocol_version": 4
+  },
+  {
+   "name": "s6 review legacy output indef 4",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd5820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdff021a00030d40a100d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 116 \"An error occured while decoding TxOut.\\nError: Excess terms in TxOut\")"
+  },
+  {
+   "name": "s6 review legacy output indef 4 at alonzo",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd5820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdff021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 113 \"An error occured while decoding txout.\\nError: Excess terms in txout\")",
+   "era": "alonzo",
+   "protocol_version": 6
+  },
+  {
+   "name": "s6 review legacy output indef 4 at babbage",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd5820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdff021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 113 \"An error occured while decoding TxOut.\\nError: Excess terms in TxOut\")",
+   "era": "babbage",
+   "protocol_version": 7
+  },
+  {
+   "name": "s6 review legacy output indef 4 at shelley",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd5820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdff021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"An error occured while decoding ShelleyTxOut.\\nError: Excess terms in array\")",
+   "era": "shelley",
+   "protocol_version": 2
+  },
+  {
+   "name": "s6 review legacy output indef 4 at mary",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0001819f581d61abababababababababababababababababababababababababababab1a001e84805820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd5820cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdff021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 79 \"An error occured while decoding ShelleyTxOut.\\nError: Excess terms in array\")",
+   "era": "mary",
+   "protocol_version": 4
+  },
+  {
+   "name": "s6 review map output at shelley",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000181a200581d61abababababababababababababababababababababababababababab011a001e8480021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 42 \"expected list len or indef\")",
+   "era": "shelley",
+   "protocol_version": 2
+  },
+  {
+   "name": "s6 review map output at mary",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000181a200581d61abababababababababababababababababababababababababababab011a001e8480021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 42 \"expected list len or indef\")",
+   "era": "mary",
+   "protocol_version": 4
+  },
+  {
+   "name": "s6 review map output at alonzo",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000181a200581d61abababababababababababababababababababababababababababab011a001e8480021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 42 \"expected list len or indef\")",
+   "era": "alonzo",
+   "protocol_version": 6
+  },
+  {
+   "name": "s6 review redeemer list ex units null",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d40a200d90102818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909058184000000f6f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 201 \"expected list len or indef\")"
+  },
+  {
+   "name": "s6 review redeemer map ex units null",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d40a200d9010281825820070707070707070707070707070707070707070707070707070707070707070758400909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090905a18200008200f6f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 202 \"expected list len or indef\")"
+  },
+  {
+   "name": "s6 review redeemer map repeated key, first short value",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d40a200d9010281825820070707070707070707070707070707070707070707070707070707070707070758400909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090905a282000081008200008200820101f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 201 \"expected list of length 2\")"
+  },
+  {
+   "name": "s6 review redeemer map repeated key, first indefinite value",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d40a200d9010281825820070707070707070707070707070707070707070707070707070707070707070758400909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090905a28200009f00820101ff8200008200820101f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 200 \"expected list len\")"
+  },
+  {
+   "name": "s6 review redeemer map repeated key, first ex units null",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d40a200d9010281825820070707070707070707070707070707070707070707070707070707070707070758400909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090905a28200008200f68200008200820101f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 202 \"expected list len or indef\")"
+  },
+  {
+   "name": "s6 review redeemer map repeated key, first good value",
+   "cbor": "84a300d9010281825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d40a200d9010281825820070707070707070707070707070707070707070707070707070707070707070758400909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090905a282000082008201018200008200820101f5f6",
+   "haskell_ok": true,
+   "haskell_txid": "8e86184187cf6f324e7a8f3e9b20f02a8963a3842d245ea9ca9638f5cdcdcfaa",
+   "haskell_error": null,
+   "redeemers_cbor": "a282000082008201018200008200820101",
+   "haskell_witnesses_hash": "c8e7fe71020eb758a4aa2093634613ff8590ebc8d260c9d5ecde70e71a1cb84b"
+  },
+  {
+   "name": "s6 review mint repeated policy, first quantity 2^63 at mary",
+   "cbor": "83a50081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d40031903e809a2581ccdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcda141611b8000000000000000581ccdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcda1416101a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 133 \"overflow when decoding mint field. min value: -9223372036854775808 max value: 9223372036854775807 got: 9223372036854775808\")",
+   "era": "mary",
+   "protocol_version": 4
+  },
+  {
+   "name": "s6 review mint repeated asset, first quantity 2^63 at mary",
+   "cbor": "83a50081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d40031903e809a1581ccdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcda241611b8000000000000000416101a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 133 \"overflow when decoding mint field. min value: -9223372036854775808 max value: 9223372036854775807 got: 9223372036854775808\")",
+   "era": "mary",
+   "protocol_version": 4
+  },
+  {
+   "name": "s6 review output repeated policy, first quantity -1 at mary",
+   "cbor": "83a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab821a001e8480a2581ccdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcda1416120581ccdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcda1416101021a00030d40031903e8a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 114 \"expected word\")",
+   "era": "mary",
+   "protocol_version": 4
+  },
+  {
+   "name": "s6 review mint repeated policy, first quantity 2^63 at babbage",
+   "cbor": "84a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d4009a2581ccdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcda141611b8000000000000000581ccdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcda1416101a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 129 \"overflow when decoding mint field. min value: -9223372036854775808 max value: 9223372036854775807 got: 9223372036854775808\")",
+   "era": "babbage",
+   "protocol_version": 7
+  },
+  {
+   "name": "s6 review mint repeated asset, first quantity 2^63 at babbage",
+   "cbor": "84a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d4009a1581ccdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcda241611b8000000000000000416101a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 129 \"overflow when decoding mint field. min value: -9223372036854775808 max value: 9223372036854775807 got: 9223372036854775808\")",
+   "era": "babbage",
+   "protocol_version": 7
+  },
+  {
+   "name": "s6 review output repeated policy, first quantity -1 at babbage",
+   "cbor": "84a30081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab821a001e8480a2581ccdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcda1416120581ccdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcda1416101021a00030d40a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 114 \"expected word\")",
+   "era": "babbage",
+   "protocol_version": 7
+  },
+  {
+   "name": "s6 review babbage update def",
+   "cbor": "84a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d400682a1581c00000000000000000000000000000000000000000000000000000000a100182c00a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": true,
+   "haskell_txid": "ae7daef463091a439eeac95ac65af45f34c70a3e96158d59d6392dcc332bd2a6",
+   "haskell_error": null,
+   "era": "babbage",
+   "protocol_version": 7,
+   "haskell_witnesses_hash": "06c1ccc6e9db4d8c82771fa7b0baee2ee4fb5eb7644dcade9dc201ca7fef0865"
+  },
+  {
+   "name": "s6 review babbage update indef",
+   "cbor": "84a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d40069fa1581c00000000000000000000000000000000000000000000000000000000a100182c00ffa100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 87 \"An error occured while decoding RecD.\\nError: Excess terms in array\")",
+   "era": "babbage",
+   "protocol_version": 7
+  },
+  {
+   "name": "s6 review babbage update short",
+   "cbor": "84a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d400681a1581c00000000000000000000000000000000000000000000000000000000a100182ca100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 87 \"Size mismatch when decoding Record RecD.\\nExpected 1, but found 2.\")",
+   "era": "babbage",
+   "protocol_version": 7
+  },
+  {
+   "name": "s6 review babbage update extra",
+   "cbor": "84a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d400683a1581c00000000000000000000000000000000000000000000000000000000a100182c0000a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 87 \"Size mismatch when decoding Record RecD.\\nExpected 3, but found 2.\")",
+   "era": "babbage",
+   "protocol_version": 7
+  },
+  {
+   "name": "s6 review babbage update epoch null",
+   "cbor": "84a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d400682a1581c00000000000000000000000000000000000000000000000000000000a100182cf6a100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 122 \"expected word\")",
+   "era": "babbage",
+   "protocol_version": 7
+  },
+  {
+   "name": "s6 review babbage update not an array",
+   "cbor": "84a40081825820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00018182581d61abababababababababababababababababababababababababababab1a001e8480021a00030d4006a1581c00000000000000000000000000000000000000000000000000000000a100182ca100818258200707070707070707070707070707070707070707070707070707070707070707584009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909f5f6",
+   "haskell_ok": false,
+   "haskell_txid": null,
+   "haskell_error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 86 \"expected list len or indef\")",
+   "era": "babbage",
+   "protocol_version": 7
   }
  ]
 }

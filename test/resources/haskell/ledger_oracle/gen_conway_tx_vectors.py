@@ -18,7 +18,9 @@ cover the records Haskell decodes from a definite or an indefinite array (and th
 ones it refuses indefinite), each encoded definite, indefinite and malformed, the
 same value in both encodings inside a set, one whole transaction of indefinite
 records, Shelley's MultiSig, and Byron addresses in more positions and eras; they
-use Shelley (2), Mary (4), Babbage (7) and Conway (10). For the accepted stage-2 to
+use Shelley (2), Mary (4), Babbage (7) and Conway (10). The ``s6 review`` rows
+add legacy and map outputs at every era (Alonzo at 6 too), null ``ExUnits``, the
+Shelley ``Update`` record and repeated map keys whose dropped entry is malformed. For the accepted stage-2 to
 stage-6 vectors the oracle also decodes the
 witness set (kind ``witnesses``) and the auxiliary data (kind ``auxdata``) and
 returns their hashes over the original bytes, and the expected datum and native
@@ -3131,6 +3133,146 @@ def stage6_vectors() -> dict:
         CONWAY,
     )
     V.update(_byron_fuzz_vectors(300))
+    V.update(_stage6_review_vectors())
+    return V
+
+
+ALONZO = ("alonzo", 6)
+
+
+def _stage6_review_vectors() -> dict:
+    """Rows from the adversarial review of stage 6: legacy outputs at every era
+    (``ShelleyTxOut`` is a record of exactly two below version 5; the Alonzo and
+    Babbage decoders take two or three, and the datum hash is never null), a null
+    ``ExUnits``, the Shelley ``Update`` record (``RecD``), and maps with a repeated
+    key whose dropped entry does not decode (Haskell decodes every pair before
+    ``Map.fromList``)."""
+    V = {}
+    bad_int64 = b"\x1b\x80\x00\x00\x00\x00\x00\x00\x00"  # 2^63
+    legacy = {
+        "def 1": arr(bs(ADDR)),
+        "def 3 hash": arr(bs(ADDR), uint(2_000_000), bs(H32)),
+        "def 3 null": arr(bs(ADDR), uint(2_000_000), NULL),
+        "def 4": arr(bs(ADDR), uint(2_000_000), bs(H32), bs(H32)),
+        "indef 2": indef(bs(ADDR), uint(2_000_000)),
+        "indef 3 hash": indef(bs(ADDR), uint(2_000_000), bs(H32)),
+        "indef 3 null": indef(bs(ADDR), uint(2_000_000), NULL),
+        "indef 4": indef(bs(ADDR), uint(2_000_000), bs(H32), bs(H32)),
+    }
+    for form, o in legacy.items():
+        V[f"s6 review legacy output {form}"] = (tx(body(outputs=arr(o))), CONWAY)
+        for era in (ALONZO, BABBAGE):
+            V[f"s6 review legacy output {form} at {era[0]}"] = (
+                tx(body(outputs=arr(o), inputs=arr(txin())), untagged_wits()),
+                era,
+            )
+        for era in (SHELLEY, MARY):
+            V[f"s6 review legacy output {form} at {era[0]}"] = (
+                arr(
+                    mp(
+                        (uint(0), arr(txin())),
+                        (uint(1), arr(o)),
+                        (uint(2), uint(200_000)),
+                        (uint(3), uint(1_000)),
+                    ),
+                    untagged_wits(),
+                    NULL,
+                ),
+                era,
+            )
+
+    # The map form of an output exists from Babbage.
+    map_output = mp((uint(0), bs(ADDR)), (uint(1), uint(2_000_000)))
+    for era in (SHELLEY, MARY, ALONZO):
+        if era[1] < 5:
+            raw = arr(
+                mp(
+                    (uint(0), arr(txin())),
+                    (uint(1), arr(map_output)),
+                    (uint(2), uint(200_000)),
+                    (uint(3), uint(1_000)),
+                ),
+                untagged_wits(),
+                NULL,
+            )
+        else:
+            raw = tx(body(outputs=arr(map_output), inputs=arr(txin())), untagged_wits())
+        V[f"s6 review map output at {era[0]}"] = (raw, era)
+
+    # ``ExUnits`` is a record, never null; the map form's value is a pair.
+    V["s6 review redeemer list ex units null"] = (
+        tx(w=wits(None, (uint(5), arr(arr(uint(0), uint(0), uint(0), NULL))))),
+        CONWAY,
+    )
+    V["s6 review redeemer map ex units null"] = (
+        tx(w=wits(None, (uint(5), mp((arr(uint(0), uint(0)), arr(uint(0), NULL)))))),
+        CONWAY,
+    )
+
+    # A repeated key: the dropped entry decodes too.
+    rkey = arr(uint(0), uint(0))
+    good = arr(uint(0), arr(uint(1), uint(1)))
+    for name, first in (
+        ("short value", arr(uint(0))),
+        ("indefinite value", indef(uint(0), arr(uint(1), uint(1)))),
+        ("ex units null", arr(uint(0), NULL)),
+        ("good value", good),
+    ):
+        V[f"s6 review redeemer map repeated key, first {name}"] = (
+            tx(w=wits(None, (uint(5), mp((rkey, first), (rkey, good))))),
+            CONWAY,
+        )
+    pol = bs(POLICY)
+    mint_bad = mp((pol, mp((bs(b"a"), bad_int64))), (pol, mp((bs(b"a"), uint(1)))))
+    asset_bad = mp((pol, mp((bs(b"a"), bad_int64), (bs(b"a"), uint(1)))))
+    out_bad = mp((pol, mp((bs(b"a"), nint(-1)))), (pol, mp((bs(b"a"), uint(1)))))
+    for era in (MARY, BABBAGE):
+        early = era == MARY
+
+        def with_body(*extra, outputs=None, _early=early):
+            if _early:
+                return arr(
+                    mp(
+                        (uint(0), arr(txin())),
+                        (uint(1), outputs or arr(out())),
+                        (uint(2), uint(200_000)),
+                        (uint(3), uint(1_000)),
+                        *extra,
+                    ),
+                    untagged_wits(),
+                    NULL,
+                )
+            return tx(
+                body(*extra, inputs=arr(txin()), outputs=outputs), untagged_wits()
+            )
+
+        V[f"s6 review mint repeated policy, first quantity 2^63 at {era[0]}"] = (
+            with_body((uint(9), mint_bad)),
+            era,
+        )
+        V[f"s6 review mint repeated asset, first quantity 2^63 at {era[0]}"] = (
+            with_body((uint(9), asset_bad)),
+            era,
+        )
+        V[f"s6 review output repeated policy, first quantity -1 at {era[0]}"] = (
+            with_body(outputs=arr(arr(bs(ADDR), arr(uint(2_000_000), out_bad)))),
+            era,
+        )
+
+    # The Shelley to Babbage ``Update`` (``decode (RecD Update <! From <! From)``).
+    proposed = mp((bs(bytes(28)), mp((uint(0), uint(44)))))
+    for form, update in (
+        ("def", arr(proposed, uint(0))),
+        ("indef", indef(proposed, uint(0))),
+        ("short", arr(proposed)),
+        ("extra", arr(proposed, uint(0), uint(0))),
+        ("epoch null", arr(proposed, NULL)),
+        ("not an array", proposed),
+    ):
+        V[f"s6 review babbage update {form}"] = (
+            tx(body((uint(6), update), inputs=arr(txin())), untagged_wits()),
+            BABBAGE,
+        )
     return V
 
 
