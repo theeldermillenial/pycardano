@@ -67,6 +67,7 @@ from pycardano.hash import (
     VerificationKeyHash,
     VrfKeyHash,
 )
+from pycardano.serialization import IndefiniteByteString
 from pycardano.transaction import AssetName, TransactionInput
 
 SEED = 20261224
@@ -710,13 +711,16 @@ def test_hash_module_exports_are_unchanged():
         assert hasattr(hash_module, name)
 
 
-def test_indefinite_length_hash_decodes_and_re_encodes_definite():
-    # A hash is its bytes. Decoding takes an indefinite-length byte string as well;
-    # encoding writes a definite one, as Haskell's ``encCBOR`` of a ``Hash`` does.
-    # Values inside a memoized parent (a transaction body, say) keep their original
-    # bytes through the parent's memo.
+def test_indefinite_length_hash_is_refused_and_encodes_definite():
+    # A hash is its bytes. Haskell decodes it with ``decodeBytes``, definite-length
+    # only below version 12 (cardano-ledger-binary ``Decoding/Decoder.hs:353-363``):
+    # an indefinite-length one fails with cborg's "expected bytes" (M7.1.4d). A hash
+    # built from such bytes in Python encodes definite, as Haskell's ``encCBOR`` of a
+    # ``Hash`` does.
     txid = bytes(range(32))
     cbor = b"\x82\x5f\x50" + txid[:16] + b"\x50" + txid[16:] + b"\xff\x00"
-    txin = TransactionInput.from_cbor(cbor)
-    assert txin == TransactionInput(TransactionId(txid), 0)
+    with pytest.raises(DeserializeException, match="^expected bytes$"):
+        TransactionInput.from_cbor(cbor)
+    chunked = IndefiniteByteString(txid, (16, 16))
+    txin = TransactionInput(TransactionId.from_primitive(chunked), 0)
     assert txin.to_cbor() == bytes.fromhex("825820") + txid + b"\x00"

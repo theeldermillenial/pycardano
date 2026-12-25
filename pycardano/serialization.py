@@ -44,11 +44,14 @@ from typeguard import typeguard_ignore
 from pycardano._strict import (
     RECD,
     SUM,
+    BigNum,
+    IndefiniteBigNum,
     check_arity,
     check_tag,
     decode_context,
     decode_negative_bignum,
     decode_positive_bignum,
+    decode_rational,
     decoding_cbor,
     decoding_protocol_version,
     recd,
@@ -999,6 +1002,8 @@ class _CBORShape:
     children: tuple = ()
     # Byte length of each chunk, for indefinite-length strings only.
     chunks: tuple = ()
+    # The tag number, for tags only.
+    tag: Optional[int] = None
 
 
 # Major types that decode to a scalar. They carry no representation choice worth
@@ -1080,7 +1085,37 @@ def _scan_cbor(payload: memoryview, offset: int = 0) -> tuple[_CBORShape, int]:
         return _CBORShape(major_type, argument is None, tuple(map_children)), offset
 
     child, offset = _scan_cbor(payload, offset)
-    return _CBORShape(major_type, children=(child,)), offset
+    return _CBORShape(major_type, children=(child,), tag=argument), offset
+
+
+def _indefinite_bignum_shape(shape: _CBORShape) -> bool:
+    """Whether ``shape`` is a bignum (tag 2 or 3) whose bytes are indefinite-length."""
+    return (
+        shape.major_type == 6
+        and shape.tag in (2, 3)
+        and shape.children[0].major_type == 2
+        and shape.children[0].indefinite
+    )
+
+
+def _apply_number_shape(value: Any, shape: _CBORShape) -> Any:
+    """The scan route's counterpart of what the hooked decode sees for bignums and
+    rationals: there a bignum's indefinite-length bytes arrive as an
+    :class:`IndefiniteByteString`, here they arrive joined.
+
+    A bignum keeps that it was indefinite (:class:`IndefiniteBigNum`), and a tag-30
+    rational with such a bignum among its elements is refused as
+    :func:`~pycardano._strict.decode_rational` refuses it ("expected integer")."""
+    if shape.tag == 30:
+        content = shape.children[0]
+        if content.major_type == 4 and any(
+            _indefinite_bignum_shape(item) for item in content.children
+        ):
+            raise DeserializeException("expected integer")
+        return value
+    if type(value) is BigNum and _indefinite_bignum_shape(shape):
+        return IndefiniteBigNum(value)
+    return value
 
 
 def _apply_cbor_shape(value: Any, shape: _CBORShape, immutable: bool = False) -> Any:
@@ -1148,6 +1183,8 @@ def _apply_cbor_shape(value: Any, shape: _CBORShape, immutable: bool = False) ->
             child = _apply_cbor_shape(value.value, shape.children[0], immutable)
             return CBORTag(value.tag, child)
 
+        if shape.tag in (2, 3) or shape.tag == 30:
+            return _apply_number_shape(value, shape)
         # A semantic decoder consumed the tag and returned its content directly (the
         # self-describe tag is decoded this way). The scanned child shape describes
         # what is left, and the guards above ignore it if the decoder returned
@@ -1203,6 +1240,13 @@ def _defer_to_scan(value: Any, immutable: bool) -> Any:
 def _decode_self_describe(value: Any, immutable: bool) -> Any:
     # cbor2's built-in decoder for this tag decodes the content as immutable even
     # outside of map keys. A registered decoder receives it decoded for its position.
+    if decoding_cbor():
+        # Under ``from_cbor`` the tag stays: Haskell's decoders (cborg's, and
+        # cardano-ledger-binary's on top of them) never skip tag 55799, so every
+        # ledger field, Plutus data and metadata refuse it as any unexpected tag
+        # (``assertTag``: "Expecteg tag 30 but got tag 55799"; ``decodeWord64``:
+        # "expected word"; ``decodeBytes``: "expected bytes").
+        return CBORTag(55799, value)
     return value
 
 
@@ -1215,6 +1259,9 @@ _HOOKED_SEMANTIC_DECODERS = {
     # fixed-width integer fields can refuse them as Haskell's decodeWord* does.
     2: decode_positive_bignum,
     3: decode_negative_bignum,
+    # Tag 30 as the ledger's rationals read it (``decode_rational``), not cbor2's
+    # ``Fraction(*value)``, which takes ``[1, null]`` for 1.
+    30: decode_rational,
     258: _decode_ordered_set,
     55799: _decode_self_describe,
     28: _defer_to_scan,
@@ -1274,12 +1321,19 @@ def _loads_scan(payload: bytes, **kwargs: Any) -> Any:
     semantic_decoders.setdefault(258, _decode_ordered_set)
     semantic_decoders.setdefault(2, decode_positive_bignum)
     semantic_decoders.setdefault(3, decode_negative_bignum)
+    semantic_decoders.setdefault(30, decode_rational)
+    semantic_decoders.setdefault(55799, _decode_self_describe)
     # Duplicate keys collapse into a single entry on decode, which loses data and
     # makes the original encoding impossible to reproduce. Reject them by default.
     kwargs.setdefault("allow_duplicate_keys", False)
     try:
         value = cbor2.loads(payload, semantic_decoders=semantic_decoders, **kwargs)
     except cbor2.CBORDecodeError as exc:
+        cause = exc.__cause__
+        if isinstance(cause, DeserializeException):
+            # One of pycardano's own tag decoders refused the content (a rational, a
+            # bignum): its text is the Haskell decoder's, not cbor2's wrapper's.
+            raise CBORDeserializeException(*cause.args) from exc
         raise CBORDeserializeException(*exc.args) from exc
     shape, offset = _scan_cbor(memoryview(payload))
     if offset != len(payload):
@@ -1403,7 +1457,7 @@ def _decode_item_with_duplicate_keys(
         return FrozenDict(pairs) if immutable else dict(pairs)
     if major == 6:
         value = _decode_item_with_duplicate_keys(data, offset, end, spans, immutable)
-        if argument == 55799:
+        if argument == 55799 and not decoding_cbor():
             return value
         if argument == 258:
             return _decode_ordered_set(value, immutable)

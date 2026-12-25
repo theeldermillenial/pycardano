@@ -3,7 +3,13 @@
 import sys
 from typing import Any, Type, TypeVar, Union
 
-from pycardano._strict import InvalidByteSizeException, decoding_cbor
+from pycardano._strict import (
+    EXPECTED_BYTES,
+    EXPECTED_STRING,
+    InvalidByteSizeException,
+    decoding_cbor,
+    definite_bytes,
+)
 from pycardano.exception import DeserializeException
 from pycardano.serialization import CBORSerializable, limit_primitive_type
 
@@ -71,6 +77,12 @@ class ConstrainedBytes(bytes, CBORSerializable):
     MAX_SIZE = 32
     MIN_SIZE = 0
 
+    INDEFINITE_TEXT = EXPECTED_BYTES
+    """What Haskell refuses an indefinite-length byte string with, below version 12
+    (:func:`~pycardano._strict.definite_bytes`): "expected bytes" for a ``Hash``
+    (``decodeBytes``); a ``ShortByteString`` or ``ByteArray`` type sets
+    "expected string" (``decodeByteArray``)."""
+
     def __new__(cls: Type[T], payload: bytes) -> T:
         if isinstance(payload, str):
             # The wrapper this class replaced stored a ``str`` without complaint and
@@ -113,6 +125,7 @@ class ConstrainedBytes(bytes, CBORSerializable):
     @classmethod
     @limit_primitive_type(bytes, str)
     def from_primitive(cls: Type[T], value: Union[bytes, str]) -> T:
+        definite_bytes(value, cls.INDEFINITE_TEXT)
         if isinstance(value, str):
             # A hex string is a Python convenience. In CBOR the CDDL says bytes, and
             # Haskell refuses a text string there ("expected bytes").
@@ -246,6 +259,7 @@ class PoolMetadataHash(ConstrainedBytes):
 
     MIN_SIZE = 0
     MAX_SIZE = sys.maxsize
+    INDEFINITE_TEXT = EXPECTED_STRING  # ``pmHash :: ByteArray``
 
 
 class VrfKeyHash(ConstrainedBytes):

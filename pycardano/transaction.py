@@ -13,6 +13,7 @@ from pprintpp import pformat
 
 from pycardano._immutable import ImmutableValue, _set
 from pycardano._strict import (
+    EXPECTED_STRING,
     RECD,
     RECORD,
     SUM,
@@ -188,6 +189,9 @@ class AssetName(ConstrainedBytes):
     __slots__ = ()
 
     MAX_SIZE = 32
+    # ``AssetName`` is a ``ShortByteString`` (cardano-ledger-mary ``Value.hs:108``):
+    # cborg's ``decodeByteArray``.
+    INDEFINITE_TEXT = EXPECTED_STRING
 
     def __repr__(self):
         return f"AssetName({bytes(self)})"
@@ -543,7 +547,9 @@ class _Script(ArrayCBORSerializable):
             return cls(NativeScript.from_primitive(values[1]))
         if version not in (1, 2, 3):
             raise DeserializeException(f"Invalid script type {version}")
-        return cls(PlutusScript.from_version(version, check_bytes("Script", values[1])))
+        # ``PlutusBinary`` is a ``ShortByteString`` (``Plutus/Language.hs:251``).
+        script = check_bytes("Script", values[1], text=EXPECTED_STRING)
+        return cls(PlutusScript.from_version(version, script))
 
 
 @dataclass(repr=False)

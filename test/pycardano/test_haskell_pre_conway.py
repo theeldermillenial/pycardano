@@ -44,10 +44,21 @@ from pycardano.exception import DeserializeException
 
 RESOURCES = pathlib.Path(__file__).parent.parent / "resources" / "haskell"
 VECTORS_FILE = RESOURCES / "ledger_oracle" / "conway_tx_decode.json"
+# The stage-7 rows of M7.1.4e. The other ``s7`` rows (indefinite byte and text
+# strings, Plutus data, metadata, rationals and tag 55799, M7.1.4d) and their texts
+# are checked in test_refuse_like_haskell.py.
+PRE_CONWAY_FAMILIES = (
+    "s7 golden ",
+    "s7 genesis ",
+    "s7 mir ",
+    "s7 conway ",
+    "s7 update ",
+    "s7 fuzz ",
+)
 ROWS = {
     v["name"]: v
     for v in json.loads(VECTORS_FILE.read_text())["vectors"]
-    if v["name"].startswith("s7 ")
+    if v["name"].startswith(PRE_CONWAY_FAMILIES)
 }
 
 _PREFIX = 'DecoderErrorDeserialiseFailure "Tx" (DeserialiseFailure '

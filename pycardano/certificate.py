@@ -22,7 +22,6 @@ from pycardano._cborg import (
     cborg_word,
     check_cborg_integer,
     expect_list,
-    indefinite_bytes,
     map_pairs,
 )
 from pycardano._immutable import ImmutableValue, _set
@@ -990,11 +989,9 @@ def _decode_mir_target(value: Any) -> Union[Dict[StakeCredential, int], int]:
         return cborg_word(value)
     rewards: Dict[StakeCredential, int] = {}
     for credential, delta in pairs:
+        # An indefinite-length hash is refused with "expected bytes" by the
+        # credential's own decoder (``definite_bytes``), as by ``decodeHash``.
         key = StakeCredential.from_primitive(credential)
-        if indefinite_bytes(credential[1]):
-            # ``decodeHash`` reads a definite-length byte string only. (M7.1.4d
-            # brings the same check to every credential; this one is the MIR map's.)
-            raise DeserializeException("expected bytes")
         rewards[key] = cborg_integer(delta)
     return rewards
 

@@ -25,8 +25,13 @@ stage-7 vectors (``s7``) cover the genesis delegation and MIR certificates and t
 parameter updates inside the ``Update`` field, at Shelley (2), Allegra (3), Mary (4),
 Alonzo (5 and 6) and Babbage (7 and 8), Conway's refusal of certificate tags 5 and 6
 at 9 and 10, the first transaction of each pre-Conway golden block of
-ouroboros-consensus (``consensus_golden_txs.json``), and 300 seeded fuzz rows. For
-the accepted stage-2 to stage-7 vectors the oracle also decodes the
+ouroboros-consensus (``consensus_golden_txs.json``), and 300 seeded fuzz rows. They
+also cover what Haskell refuses below version 12: every byte string of the accepted
+stage-1 to stage-6 vectors, one per era and position, rewritten as an
+indefinite-length one ("expected bytes" or "expected string"; Plutus data and
+metadata take it), and malformed tag-30 rationals as a pool margin, a pledge
+influence and a committee quorum. For the accepted stage-2 to stage-7 vectors the
+oracle also decodes the
 witness set (kind ``witnesses``) and the auxiliary data (kind ``auxdata``) and
 returns their hashes over the original bytes, and the expected datum and native
 script hashes are computed from the vector's own bytes. A vector Haskell
@@ -40,6 +45,9 @@ Regenerate (needs Docker and the oracle image)::
 
     python test/resources/haskell/ledger_oracle/gen_conway_tx_vectors.py
 
+``LEDGER_ORACLE_IMAGE`` names another build of the same oracle (one with more
+operations; the library set, and so every answer, is the same).
+
 Pass ``--check`` to compare the oracle's current answers with the committed file
 instead of rewriting it.
 """
@@ -52,7 +60,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-# ``LEDGER_ORACLE_IMAGE`` names another tag of the oracle; the answers record its version.
+# ``LEDGER_ORACLE_IMAGE`` names another tag of the oracle (the -m757r build answers
+# the same); the answers record its version.
 ORACLE_IMAGE = os.environ.get("LEDGER_ORACLE_IMAGE", "vibe-node/ledger-oracle:11.2.4")
 PROTOCOL_VERSION = [10, 0]
 OUT = Path(__file__).with_name("conway_tx_decode.json")
@@ -4156,6 +4165,295 @@ def expected_hashes(raw: bytes) -> dict:
     return out
 
 
+# --- Stage 7: what Haskell refuses (M7.1.4d) ----------------------------------------
+#
+# Indefinite-length byte strings. Below version 12 every ledger byte string is read
+# with ``decodeBytes`` or ``decodeByteArray`` (cardano-ledger-binary
+# ``Decoding/Decoder.hs:353-363, 1376-1385``), which take a definite string only and
+# refuse anything else with cborg's "expected bytes" or "expected string". Plutus data
+# and metadata take indefinite strings at every version. Stage 7 rewrites, one at a
+# time, every definite byte string of every accepted stage-2 to stage-6 vector, and
+# every byte string inside a tag-24 item (inline datums, script references), as an
+# indefinite-length string of two chunks (one when it is shorter than two bytes): one
+# row per era and position (the first vector that has it), so every byte field of
+# every era the earlier stages build is covered, refused or accepted as Haskell says.
+# Fixed rows add the places Haskell accepts them: Plutus data in witness datums,
+# redeemers and inline datums (a bignum's bytes too), and metadata.
+#
+# Tag-30 rationals. ``BoundedRatio`` reads tag 30 with ``decodeRationalWithTag``
+# (``Plain.hs:159-168``): a definite or indefinite array of integers read with
+# ``decodeInteger``, exactly two, the denominator not zero; then ``boundRational``.
+# Each malformed (and some valid) content goes into a pool margin (``UnitInterval``),
+# the pool pledge influence of a parameter update (``NonNegativeInterval``) and a
+# committee quorum (``UnitInterval``).
+
+_S7_BODY_KEYS = {
+    0: "inputs",
+    1: "outputs",
+    2: "fee",
+    3: "ttl",
+    4: "certs",
+    5: "withdrawals",
+    6: "update",
+    7: "aux hash",
+    8: "validity start",
+    9: "mint",
+    11: "script data hash",
+    13: "collateral",
+    14: "required signers",
+    15: "network id",
+    16: "collateral return",
+    17: "total collateral",
+    18: "reference inputs",
+    19: "votes",
+    20: "proposals",
+    21: "treasury",
+    22: "donation",
+}
+_S7_WITNESS_KEYS = {
+    0: "vkey witnesses",
+    1: "native scripts",
+    2: "bootstrap witnesses",
+    3: "plutus v1",
+    4: "datums",
+    5: "redeemers",
+    6: "plutus v2",
+    7: "plutus v3",
+}
+
+
+def _s7_byte_strings(raw: bytes, string_major: int = 2):
+    """``(start, end, label)`` of every definite byte string (``string_major`` 2) or
+    text string (3) in a transaction, with a readable path; map keys show as ``kN``
+    (uint keys) or ``key``/``value``."""
+    out = []
+
+    def go(i: int, path: tuple) -> None:
+        major, arg, j = _head(raw, i)
+        if major == string_major and arg is not None:
+            out.append((i, _end(raw, i), path))
+        elif major == 6:
+            go(j, path + (f"#{arg}",))
+        elif major == 4:
+            k = 0
+            while (arg is None and raw[j] != 0xFF) or (arg is not None and k < arg):
+                go(j, path + (str(k),))
+                j = _end(raw, j)
+                k += 1
+        elif major == 5:
+            k = 0
+            while (arg is None and raw[j] != 0xFF) or (arg is not None and k < arg):
+                km, kv, _ = _head(raw, j)
+                name = f"k{kv}" if km == 0 else "key"
+                go(j, path + ((name + " key") if km == 0 else "key",))
+                j = _end(raw, j)
+                go(j, path + (name if km == 0 else "value",))
+                j = _end(raw, j)
+                k += 1
+
+    go(0, ())
+    return out
+
+
+def _s7_label(path: tuple) -> str:
+    parts = list(path)
+    if not parts:
+        return "tx"
+    top = {"0": "body", "1": "witnesses"}.get(parts[0], "aux data")
+    rest = parts[1:]
+    keys = {"body": _S7_BODY_KEYS, "witnesses": _S7_WITNESS_KEYS}.get(top, {})
+    if rest and rest[0].startswith("k") and rest[0][1:].isdigit():
+        rest[0] = keys.get(int(rest[0][1:]), rest[0])
+    return f"{top} {'/'.join(rest)}" if rest else top
+
+
+def _s7_indefinite(payload: bytes) -> bytes:
+    if len(payload) >= 2:
+        return b"\x5f" + bs(payload[:1]) + bs(payload[1:]) + b"\xff"
+    return b"\x5f" + bs(payload) + b"\xff"
+
+
+def stage7_bytes_vectors(accepted: list) -> dict:
+    """``accepted`` lists ``(name, raw, (era, pv))`` of the vectors Haskell accepts."""
+    V = {}
+    seen = set()
+    for name, raw, (era, pv) in accepted:
+        # Text strings too (review of M7.1.4d): ``decodeString`` has the same gate
+        # (``Decoding/Decoder.hs:1555-1561``), so the ``Url`` and ``DnsName`` fields
+        # refuse an indefinite one with "expected string" below version 12; metadata
+        # text takes it. One chunk, so no chunk splits a UTF-8 character.
+        for start, end, path in _s7_byte_strings(raw, 3):
+            label = _s7_label(path)
+            if ("text", era, label) in seen:
+                continue
+            seen.add(("text", era, label))
+            chunk = raw[start:end]
+            mutant = raw[:start] + b"\x7f" + chunk + b"\xff" + raw[end:]
+            V[f"s7 indefinite text at {era} {label}"] = (mutant, (era, pv))
+        for start, end, path in _s7_byte_strings(raw):
+            _, _, body_start = _head(raw, start)
+            payload = raw[body_start:end]
+            label = _s7_label(path)
+            key = (era, label)
+            if key not in seen:
+                seen.add(key)
+                mutant = raw[:start] + _s7_indefinite(payload) + raw[end:]
+                V[f"s7 indefinite bytes at {era} {label}"] = (mutant, (era, pv))
+            if not (path and path[-1] == "#24" and payload):
+                continue
+            try:
+                if _end(payload, 0) != len(payload):
+                    continue
+            except IndexError:
+                continue
+            for s2, e2, p2 in _s7_byte_strings(payload):
+                _, _, b2 = _head(payload, s2)
+                inner = payload[:s2] + _s7_indefinite(payload[b2:e2]) + payload[e2:]
+                label2 = f"{label} inside/{'/'.join(p2)}"
+                if (era, label2) in seen:
+                    continue
+                seen.add((era, label2))
+                # ``raw[start:end]`` is the content of the tag 24, its head before it.
+                mutant = raw[:start] + bs(inner) + raw[end:]
+                V[f"s7 indefinite bytes at {era} {label2}"] = (mutant, (era, pv))
+    return V
+
+
+def _s7_rational_contents() -> dict:
+    """Name -> the content of a tag 30."""
+    u, n, NULL_ = uint, nint, NULL
+    ib = indef_bytes
+    return {
+        "[1, null]": arr(u(1), NULL_),
+        "[null, 2]": arr(NULL_, u(2)),
+        "[1, undefined]": arr(u(1), b"\xf7"),
+        "[1, true]": arr(u(1), TRUE),
+        "[false, 1]": arr(FALSE, u(1)),
+        "[half 1.0, null]": arr(b"\xf9\x3c\x00", NULL_),
+        "[1, half 2.0]": arr(u(1), b"\xf9\x40\x00"),
+        "[double 0.5, 2]": arr(b"\xfb\x3f\xe0\x00\x00\x00\x00\x00\x00", u(2)),
+        "[1, bytes]": arr(u(1), bs(b"\x02")),
+        '["1/2", null]': arr(text("1/2"), NULL_),
+        "[[1], 2]": arr(arr(u(1)), u(2)),
+        "[30([1, 2]), 1]": arr(tag(30, arr(u(1), u(2))), u(1)),
+        "[1, 2, 3]": arr(u(1), u(2), u(3)),
+        "[1, 2, null]": arr(u(1), u(2), NULL_),
+        "[1]": arr(u(1)),
+        "[]": arr(),
+        "[_ 1]": b"\x9f" + u(1) + b"\xff",
+        "[_ 1, 2]": b"\x9f" + u(1) + u(2) + b"\xff",
+        "[_ 1, null]": b"\x9f" + u(1) + NULL_ + b"\xff",
+        "[1, 0]": arr(u(1), u(0)),
+        "[0, 0]": arr(u(0), u(0)),
+        "[1, bignum 0]": arr(u(1), tag(2, bs(b""))),
+        "[1, -2]": arr(u(1), n(-2)),
+        "[-1, -2]": arr(n(-1), n(-2)),
+        "[0, -1]": arr(u(0), n(-1)),
+        "[bignum 1, bignum 2]": arr(bignum(1), bignum(2)),
+        "[bignum(indefinite bytes) 1, 2]": arr(tag(2, ib(b"\x01")), u(2)),
+        "[1, bignum(indefinite bytes) 2]": arr(u(1), tag(2, ib(b"\x02"))),
+        "[1, tag 4 decimal]": arr(u(1), tag(4, arr(n(-1), u(5)))),
+        "[tag 99 1, 2]": arr(tag(99, u(1)), u(2)),
+        "uint 1": u(1),
+        "null": NULL_,
+        "bytes": bs(b"\x01\x02"),
+        "30([1, 2])": tag(30, arr(u(1), u(2))),
+    }
+
+
+def stage7_fixed_vectors() -> dict:
+    V = {}
+    two = indef_bytes(b"\x01", b"\x02")
+    V["s7 plutus data bytes indefinite in a redeemer (map form)"] = (
+        tx(w=wits(None, redeemer_map(two))),
+        CONWAY,
+    )
+    V["s7 plutus data bytes indefinite in a redeemer (list form)"] = (
+        tx(w=wits(None, redeemer_list(two))),
+        CONWAY,
+    )
+    V["s7 plutus data bytes indefinite in an inline datum"] = (
+        tx(body(outputs=inline_datum(two))),
+        CONWAY,
+    )
+    V["s7 plutus data bytes indefinite in a constructor field"] = (
+        tx(w=datum_wits(tag(121, arr(indef_bytes(b"ab", b"cd"))))),
+        CONWAY,
+    )
+    V["s7 plutus data bytes of 100 in chunks of 64 and 36"] = (
+        tx(w=datum_wits(indef_bytes(bytes(64), bytes(36)))),
+        CONWAY,
+    )
+    V["s7 plutus data bignum with indefinite bytes"] = (
+        tx(w=datum_wits(tag(2, indef_bytes(b"\x01", b"\x00")))),
+        CONWAY,
+    )
+    for key, version in ((3, "v1"), (6, "v2"), (7, "v3")):
+        V[f"s7 plutus {version} witness script indefinite"] = (
+            tx(
+                w=wits(None, (uint(key), set258(indef_bytes(b"\x01\x02", b"\x03\x04"))))
+            ),
+            CONWAY,
+        )
+    V["s7 metadata bytes indefinite in a list"] = (
+        tx(aux=mp((uint(1), arr(two)))),
+        CONWAY,
+    )
+    for name, content in _s7_rational_contents().items():
+        t30 = tag(30, content)
+        V[f"s7 rational {name} as pool margin"] = (
+            tx(body(pool_cert(margin=t30))),
+            CONWAY,
+        )
+        V[f"s7 rational {name} as pledge influence"] = (
+            tx(body(gov(param_change(mp((uint(9), t30)))))),
+            CONWAY,
+        )
+        V[f"s7 rational {name} as committee quorum"] = (
+            tx(body(gov(update_committee(quorum=t30)))),
+            CONWAY,
+        )
+    # Another tag where tag 30 is due, and no tag at all (``assertTag 30``).
+    V["s7 rational tag 31 as pool margin"] = (
+        tx(body(pool_cert(margin=tag(31, arr(uint(1), uint(2)))))),
+        CONWAY,
+    )
+    V["s7 rational bignum as pool margin"] = (
+        tx(body(pool_cert(margin=bignum(1)))),
+        CONWAY,
+    )
+    # The self-describe tag 55799 (review of M7.1.4d). cborg never skips it, so every
+    # ledger decoder sees an unexpected tag: ``assertTag 30`` "Expecteg tag 30 but got
+    # tag 55799", ``decodeInteger`` "expected integer", ``decodeListLenOrIndef``
+    # "expected list len or indef", ``decodeWord64`` "expected word",
+    # ``decodeBytes`` "expected bytes".
+    sd = lambda x: tag(55799, x)  # noqa: E731
+    ratio12 = arr(uint(1), uint(2))
+    V["s7 self-describe around a rational element"] = (
+        tx(body(pool_cert(margin=tag(30, arr(sd(uint(1)), uint(2)))))),
+        CONWAY,
+    )
+    V["s7 self-describe around a rational"] = (
+        tx(body(pool_cert(margin=sd(tag(30, ratio12))))),
+        CONWAY,
+    )
+    V["s7 self-describe around a rational's array"] = (
+        tx(body(pool_cert(margin=tag(30, sd(ratio12))))),
+        CONWAY,
+    )
+    V["s7 self-describe around the fee"] = (tx(body(fee=sd(uint(200_000)))), CONWAY)
+    V["s7 self-describe around a tx id"] = (
+        tx(body(inputs=set258(arr(sd(bs(TXID)), uint(0))))),
+        CONWAY,
+    )
+    V["s7 self-describe around the outputs"] = (
+        tx(body(outputs=sd(arr(out())))),
+        CONWAY,
+    )
+    V["s7 self-describe around the transaction"] = (sd(tx()), CONWAY)
+    return V
+
+
 def ask_oracle(requests: list) -> list:
     """``requests`` are ``(kind, era, protocol version, bytes)``."""
     reqs = [
@@ -4210,8 +4508,21 @@ def build() -> dict:
     V.update(stage4_vectors())
     V.update(stage5_vectors())
     V.update(stage6_vectors())
-    V.update(stage7_vectors())
+    pre_conway = stage7_vectors()
+    V.update(pre_conway)
+    V.update(stage7_fixed_vectors())
     answers = ask_oracle([("tx", era, pv, raw) for raw, (era, pv) in V.values()])
+    # Stage 7 byte-string rows derive from the vectors Haskell accepts, the
+    # pre-Conway certificate and update vectors (``stage7_vectors``) aside.
+    S7 = stage7_bytes_vectors(
+        [
+            (name, raw, ep)
+            for (name, (raw, ep)), a in zip(V.items(), answers)
+            if a["ok"] and name not in pre_conway
+        ]
+    )
+    answers += ask_oracle([("tx", era, pv, raw) for raw, (era, pv) in S7.values()])
+    V.update(S7)
     vectors_out = []
     part_requests = []
     for (name, (raw, (era, pv))), a in zip(V.items(), answers):
