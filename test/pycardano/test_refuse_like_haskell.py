@@ -61,7 +61,16 @@ VECTORS = json.loads(
         / "conway_tx_decode.json"
     ).read_text()
 )["vectors"]
-STAGE7 = [v for v in VECTORS if v["name"].startswith("s7 ")]
+# The stage-7 rows of M7.1.4d. The other ``s7`` rows (genesis delegation, MIR and
+# update proposals, M7.1.4e) and their texts are checked in test_haskell_pre_conway.py.
+STAGE7_FAMILIES = (
+    "s7 indefinite ",
+    "s7 plutus ",
+    "s7 metadata ",
+    "s7 rational ",
+    "s7 self-describe ",
+)
+STAGE7 = [v for v in VECTORS if v["name"].startswith(STAGE7_FAMILIES)]
 
 
 def _haskell_text(vector) -> str:

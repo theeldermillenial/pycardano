@@ -9,12 +9,12 @@ def _parse(plutus_cost_models):
 
 class TestParseCostModels:
     """The Plutus cost models returned by Ogmios are arrays of operation costs
-    already in the ledger's canonical parameter order. The script integrity hash
-    is computed over that order, so ``_parse_cost_models`` must preserve it and
-    never drop entries — otherwise a transaction's script integrity hash is wrong
-    and is rejected on submit (while ``evaluateTransaction`` still passes)."""
+    in the ledger's canonical parameter order. The script integrity hash is
+    computed over the full array, so ``_parse_cost_models`` must keep every
+    entry — a truncated cost model gives a script integrity hash that is
+    rejected on submit (while ``evaluateTransaction`` still passes)."""
 
-    def test_preserves_order_for_every_language(self):
+    def test_keeps_full_array_for_every_language(self):
         v1 = list(range(100, 100 + 166))
         v2 = list(range(1000, 1000 + 332))
         v3 = list(range(5, 5 + 251))

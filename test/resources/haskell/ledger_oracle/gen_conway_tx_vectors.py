@@ -20,12 +20,17 @@ same value in both encodings inside a set, one whole transaction of indefinite
 records, Shelley's MultiSig, and Byron addresses in more positions and eras; they
 use Shelley (2), Mary (4), Babbage (7) and Conway (10). The ``s6 review`` rows
 add legacy and map outputs at every era (Alonzo at 6 too), null ``ExUnits``, the
-Shelley ``Update`` record and repeated map keys whose dropped entry is malformed.
-The stage-7 vectors (``s7``) are what Haskell refuses below version 12: every byte
-string of the accepted earlier vectors, one per era and position, rewritten as an
+Shelley ``Update`` record and repeated map keys whose dropped entry is malformed. The
+stage-7 vectors (``s7``) cover the genesis delegation and MIR certificates and the
+parameter updates inside the ``Update`` field, at Shelley (2), Allegra (3), Mary (4),
+Alonzo (5 and 6) and Babbage (7 and 8), Conway's refusal of certificate tags 5 and 6
+at 9 and 10, the first transaction of each pre-Conway golden block of
+ouroboros-consensus (``consensus_golden_txs.json``), and 300 seeded fuzz rows. They
+also cover what Haskell refuses below version 12: every byte string of the accepted
+stage-1 to stage-6 vectors, one per era and position, rewritten as an
 indefinite-length one ("expected bytes" or "expected string"; Plutus data and
 metadata take it), and malformed tag-30 rationals as a pool margin, a pledge
-influence and a committee quorum. For the accepted stage-2 to stage-6 vectors the
+influence and a committee quorum. For the accepted stage-2 to stage-7 vectors the
 oracle also decodes the
 witness set (kind ``witnesses``) and the auxiliary data (kind ``auxdata``) and
 returns their hashes over the original bytes, and the expected datum and native
@@ -55,7 +60,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The pinned 11.2.4 oracle; the -m757r build answers the same, with the same versions.
+# ``LEDGER_ORACLE_IMAGE`` names another tag of the oracle (the -m757r build answers
+# the same); the answers record its version.
 ORACLE_IMAGE = os.environ.get("LEDGER_ORACLE_IMAGE", "vibe-node/ledger-oracle:11.2.4")
 PROTOCOL_VERSION = [10, 0]
 OUT = Path(__file__).with_name("conway_tx_decode.json")
@@ -3373,6 +3379,693 @@ def _byron_fuzz_vectors(count: int) -> dict:
     return V
 
 
+# --- stage 7: pre-Conway certificates and the update proposal (M7.1.4e) ------------
+#
+# Genesis delegation (tag 5) and MIR (tag 6) certificates, and the protocol parameter
+# update inside the ``Update`` field (body key 6), at every pre-Conway era and the
+# protocol versions it decodes at, plus Conway's refusal of tags 5 and 6. Haskell:
+# ``DecCBOR (ShelleyTxCert era)``, ``GenesisDelegCert``, ``MIRCert``, ``MIRPot`` and
+# ``MIRTarget`` (cardano-ledger-shelley ``TxCert.hs``), ``Update`` and
+# ``ProposedPPUpdates`` (``Shelley/PParams.hs``), ``DecCBOR (PParamsUpdate era)``
+# (cardano-ledger-core ``Core/PParams.hs``, ``decode (SparseKeyed ..)``) over each
+# era's ``eraPParams`` (Shelley, Alonzo and Babbage ``PParams.hs``). The ``s7 golden``
+# rows are the first transaction of each of ouroboros-consensus's golden blocks
+# (``consensus_golden_txs.json``), which carry a genesis delegation, three MIR
+# certificates and an update proposal.
+
+PRE_CONWAY = (
+    ("shelley", 2),
+    ("allegra", 3),
+    ("mary", 4),
+    ("alonzo", 5),
+    ("alonzo", 6),
+    ("babbage", 7),
+    ("babbage", 8),
+)
+GOLDEN_TXS = Path(__file__).with_name("consensus_golden_txs.json")
+GENESIS = bytes([0x47]) * 28
+GENESIS_2 = bytes([0x48]) * 28
+VRF = bytes([0x56]) * 32
+BIG_2_64 = bignum(1 << 64)
+
+
+def pre_tx(era: tuple, *extra: tuple) -> bytes:
+    """A transaction of ``era``: three elements before Alonzo, four from it."""
+    b = shelley_body(*extra)
+    if era[1] < 5:
+        return arr(b, untagged_wits(), NULL)
+    return arr(b, untagged_wits(), TRUE, NULL)
+
+
+def pre_certs(era: tuple, *cs: bytes) -> bytes:
+    return pre_tx(era, (uint(4), arr(*cs)))
+
+
+def pp_proposal(ppu: bytes, epoch: bytes = uint(0), key: bytes = bs(GENESIS)) -> bytes:
+    return arr(mp((key, ppu)), epoch)
+
+
+def pre_update(era: tuple, update: bytes) -> bytes:
+    return pre_tx(era, (uint(6), update))
+
+
+def _short_era(era: tuple) -> str:
+    return f"{era[0]} {era[1]}"
+
+
+def cost_model(n: int, value: bytes = uint(0)) -> bytes:
+    return arr(*([value] * n))
+
+
+# Every field of each era's ``PParamsUpdate``, with a valid value.
+_PPU_FIELDS = {
+    0: uint(44),
+    1: uint(155_381),
+    2: uint(65_536),
+    3: uint(16_384),
+    4: uint(1_100),
+    5: uint(2_000_000),
+    6: uint(500_000_000),
+    7: uint(18),
+    8: uint(500),
+    9: ratio(uint(3), uint(10)),
+    10: ratio(uint(3), uint(1000)),
+    11: ratio(uint(1), uint(5)),
+    12: ratio(uint(1), uint(2)),
+    13: arr(uint(1), bs(H32)),
+    14: arr(uint(2), uint(0)),
+    15: uint(1_000_000),
+    16: uint(340_000_000),
+    17: uint(34_482),
+    18: mp((uint(0), cost_model(166))),
+    19: arr(ratio(uint(577), uint(10_000)), ratio(uint(721), uint(10_000_000))),
+    20: arr(uint(10_000_000_000), uint(14_000_000)),
+    21: arr(uint(50_000_000_000), uint(40_000_000)),
+    22: uint(5_000),
+    23: uint(150),
+    24: uint(3),
+}
+_ERA_PPU_KEYS = {
+    "shelley": list(range(0, 17)),
+    "allegra": list(range(0, 17)),
+    "mary": list(range(0, 17)),
+    "alonzo": [k for k in range(0, 25) if k != 15],
+    "babbage": [k for k in range(0, 25) if k not in (12, 13, 15)],
+}
+
+
+def stage7_vectors() -> dict:
+    V = {}
+
+    # The golden transactions, at each version their era decodes at.
+    golden = json.loads(GOLDEN_TXS.read_text())["transactions"]
+    for era in PRE_CONWAY:
+        raw = bytes.fromhex(golden[era[0].capitalize()])
+        V[f"s7 golden {_short_era(era)}"] = (raw, era)
+
+    # Genesis delegation: [5, genesis key hash, delegate key hash, VRF key hash].
+    gd = [uint(5), bs(GENESIS), bs(PKH), bs(VRF)]
+    gd_cases = {
+        "def": arr(*gd),
+        "indef": indef(*gd),
+        "short": arr(*gd[:3]),
+        "indef short": indef(*gd[:3]),
+        "extra": arr(*gd, uint(0)),
+        "indef extra": indef(*gd, uint(0)),
+        "genesis hash 27 bytes": arr(uint(5), bs(GENESIS[:27]), bs(PKH), bs(VRF)),
+        "delegate hash 29 bytes": arr(uint(5), bs(GENESIS), bs(PKH + b"\x00"), bs(VRF)),
+        "vrf hash 28 bytes": arr(uint(5), bs(GENESIS), bs(PKH), bs(VRF[:28])),
+        "vrf hash 33 bytes": arr(uint(5), bs(GENESIS), bs(PKH), bs(VRF + b"\x00")),
+        "genesis hash as text": arr(uint(5), text("g"), bs(PKH), bs(VRF)),
+        "vrf hash indefinite bytes": arr(
+            uint(5), bs(GENESIS), bs(PKH), indef_bytes(VRF[:16], VRF[16:])
+        ),
+    }
+    accounts = mp((CRED, uint(1)))
+    mir_cases = {
+        "reserves to accounts": arr(uint(0), accounts),
+        "treasury to accounts": arr(uint(1), accounts),
+        "reserves to treasury": arr(uint(0), uint(1)),
+        "treasury to reserves": arr(uint(1), uint(1)),
+        "pot 2": arr(uint(2), accounts),
+        "pot 2^32": arr(uint(1 << 32), accounts),
+        "pot as bool": arr(FALSE, accounts),
+        "pot negative": arr(nint(-1), accounts),
+        "record indef": indef(uint(0), accounts),
+        "record short": arr(uint(0)),
+        "record indef short": indef(uint(0)),
+        "record extra": arr(uint(0), accounts, uint(0)),
+        "record indef extra": indef(uint(0), accounts, uint(0)),
+        "record empty": arr(),
+        "record not an array": uint(0),
+        "coin 0": arr(uint(0), uint(0)),
+        "coin 2^64 - 1": arr(uint(0), uint((1 << 64) - 1)),
+        "coin 2^64": arr(uint(0), BIG_2_64),
+        "coin negative": arr(uint(0), nint(-1)),
+        "coin as text": arr(uint(0), text("1")),
+        "coin as array": arr(uint(0), arr(uint(1))),
+        "accounts empty": arr(uint(0), mp()),
+        "accounts indef": arr(uint(0), indef_map((CRED, uint(1)))),
+        "delta negative": arr(uint(0), mp((CRED, nint(-5)))),
+        "delta 2^64": arr(uint(0), mp((CRED, BIG_2_64))),
+        "delta 2^70": arr(uint(0), mp((CRED, bignum(1 << 70)))),
+        "delta -2^64 - 1": arr(uint(0), mp((CRED, tag(3, bs(b"\x01" + bytes(8)))))),
+        "delta as text": arr(uint(0), mp((CRED, text("1")))),
+        # ``decodeInteger`` takes a bignum only with the one-byte tag head (0xc2,
+        # 0xc3) around a definite byte string; the length head may be any width.
+        "delta bignum small": arr(uint(0), mp((CRED, tag(2, bs(b"\x05"))))),
+        "delta bignum length head 0x58": arr(uint(0), mp((CRED, b"\xc2\x58\x01\x05"))),
+        "delta bignum tag head 0xd8": arr(
+            uint(0), mp((CRED, b"\xd8\x02" + bs(b"\x05")))
+        ),
+        "delta bignum tag head 0xd9": arr(
+            uint(0), mp((CRED, b"\xd9\x00\x02" + bs(b"\x01" + bytes(8))))
+        ),
+        "delta negative bignum tag head 0xd8": arr(
+            uint(0), mp((CRED, b"\xd8\x03" + bs(b"\x05")))
+        ),
+        "delta bignum indefinite bytes": arr(
+            uint(0), mp((CRED, tag(2, indef_bytes(b"\x01", bytes(8)))))
+        ),
+        "delta negative bignum indefinite bytes": arr(
+            uint(0), mp((CRED, tag(3, indef_bytes(b"\x05"))))
+        ),
+        "script credential": arr(uint(1), mp((arr(uint(1), bs(PKH)), uint(7)))),
+        "two accounts": arr(
+            uint(0),
+            mp((arr(uint(1), bs(PKH)), uint(1)), (CRED, uint(2))),
+        ),
+        "two accounts unsorted": arr(
+            uint(0),
+            mp((CRED, uint(2)), (arr(uint(1), bs(PKH)), uint(1))),
+        ),
+        "account repeated": arr(uint(0), mp((CRED, uint(1)), (CRED, uint(2)))),
+        "account repeated, first delta bad": arr(
+            uint(0), mp((CRED, text("x")), (CRED, uint(2)))
+        ),
+        "credential tag 2": arr(uint(0), mp((arr(uint(2), bs(PKH)), uint(1)))),
+        "credential hash 27 bytes": arr(
+            uint(0), mp((arr(uint(0), bs(PKH[:27])), uint(1)))
+        ),
+        "credential as bytes": arr(uint(0), mp((bs(PKH), uint(1)))),
+    }
+    for era in (SHELLEY, ("alonzo", 6), BABBAGE):
+        e = _short_era(era)
+        for name, c in gd_cases.items():
+            V[f"s7 genesis delegation {name} at {e}"] = (pre_certs(era, c), era)
+        for name, inner in mir_cases.items():
+            V[f"s7 mir {name} at {e}"] = (pre_certs(era, arr(uint(6), inner)), era)
+        V[f"s7 mir cert extra at {e}"] = (
+            pre_certs(era, arr(uint(6), mir_cases["reserves to treasury"], uint(0))),
+            era,
+        )
+        V[f"s7 mir cert short at {e}"] = (pre_certs(era, arr(uint(6))), era)
+        V[f"s7 mir cert indef at {e}"] = (
+            pre_certs(era, indef(uint(6), mir_cases["reserves to treasury"])),
+            era,
+        )
+        V[f"s7 mir cert indef extra at {e}"] = (
+            pre_certs(era, indef(uint(6), mir_cases["reserves to treasury"], uint(0))),
+            era,
+        )
+        V[f"s7 genesis delegation and mirs together at {e}"] = (
+            pre_certs(
+                era,
+                arr(*gd),
+                arr(uint(6), mir_cases["reserves to accounts"]),
+                arr(uint(6), mir_cases["treasury to reserves"]),
+            ),
+            era,
+        )
+    for era in PRE_CONWAY:
+        if era in (SHELLEY, ("alonzo", 6), BABBAGE):
+            continue
+        e = _short_era(era)
+        V[f"s7 genesis delegation def at {e}"] = (pre_certs(era, arr(*gd)), era)
+        V[f"s7 mir reserves to accounts at {e}"] = (
+            pre_certs(era, arr(uint(6), mir_cases["reserves to accounts"])),
+            era,
+        )
+        V[f"s7 mir treasury to reserves at {e}"] = (
+            pre_certs(era, arr(uint(6), mir_cases["treasury to reserves"])),
+            era,
+        )
+    # Conway refuses both tags with its own texts (``conwayTxCertDelegDecoder``'s
+    # neighbours in ``DecCBOR (ConwayTxCert era)``, cardano-ledger-conway
+    # ``TxCert.hs``), at 9 and at 10.
+    for pv in (9, 10):
+        era = ("conway", pv)
+        V[f"s7 conway genesis delegation at {pv}"] = (
+            tx(body(certs(arr(*gd)))),
+            era,
+        )
+        V[f"s7 conway mir at {pv}"] = (
+            tx(body(certs(arr(uint(6), mir_cases["reserves to treasury"])))),
+            era,
+        )
+        V[f"s7 conway genesis delegation short at {pv}"] = (
+            tx(body(certs(arr(*gd[:2])))),
+            era,
+        )
+
+    # The update proposal. Every field of the era's ``PParamsUpdate`` at once, each
+    # field alone, and the keys that belong to other eras.
+    for era in PRE_CONWAY:
+        e = _short_era(era)
+        keys = _ERA_PPU_KEYS[era[0]]
+
+        def field_value(k, era=era):
+            if k == 14:
+                return arr(uint(era[1]), uint(0))
+            return _PPU_FIELDS[k]
+
+        V[f"s7 update all fields at {e}"] = (
+            pre_update(
+                era, pp_proposal(mp(*((uint(k), field_value(k)) for k in keys)))
+            ),
+            era,
+        )
+        V[f"s7 update all fields indef at {e}"] = (
+            pre_update(
+                era, pp_proposal(indef_map(*((uint(k), field_value(k)) for k in keys)))
+            ),
+            era,
+        )
+        for k in range(0, 26):
+            if k in keys:
+                if era not in (SHELLEY, ("alonzo", 5), BABBAGE):
+                    continue
+                name = f"s7 update key {k} at {e}"
+                V[name] = (
+                    pre_update(era, pp_proposal(mp((uint(k), field_value(k))))),
+                    era,
+                )
+            else:
+                value = _PPU_FIELDS.get(k, uint(0))
+                name = f"s7 update unknown key {k} at {e}"
+                V[name] = (pre_update(era, pp_proposal(mp((uint(k), value)))), era)
+        V[f"s7 update empty proposal at {e}"] = (
+            pre_update(era, pp_proposal(mp())),
+            era,
+        )
+        V[f"s7 update no proposals at {e}"] = (pre_update(era, arr(mp(), uint(5))), era)
+        V[f"s7 update repeated key at {e}"] = (
+            pre_update(era, pp_proposal(mp((uint(0), uint(1)), (uint(0), uint(2))))),
+            era,
+        )
+        V[f"s7 update repeated key indef at {e}"] = (
+            pre_update(
+                era, pp_proposal(indef_map((uint(1), uint(1)), (uint(1), uint(2))))
+            ),
+            era,
+        )
+
+    # Field domains and record shapes, at the eras where the field exists.
+    word64_max = uint((1 << 64) - 1)
+    bad = {
+        "min fee a 2^64": (0, BIG_2_64),
+        "min fee a 2^64 - 1": (0, word64_max),
+        "min fee a negative": (0, nint(-1)),
+        "min fee b as text": (1, text("1")),
+        "max block body size 2^32": (2, uint(1 << 32)),
+        "max tx size 2^32 - 1": (3, uint((1 << 32) - 1)),
+        "max header size 65536": (4, uint(65_536)),
+        "key deposit 2^64": (5, BIG_2_64),
+        "e max 2^32": (7, uint(1 << 32)),
+        "n opt 65536": (8, uint(65_536)),
+        "a0 3/2": (9, ratio(uint(3), uint(2))),
+        "a0 negative": (9, ratio(nint(-1), uint(2))),
+        "a0 zero denominator": (9, ratio(uint(1), uint(0))),
+        "a0 as uint": (9, uint(1)),
+        "a0 untagged": (9, arr(uint(1), uint(2))),
+        "rho 3/2": (10, ratio(uint(3), uint(2))),
+        "rho 1/1": (10, ratio(uint(1), uint(1))),
+        "tau 0/1": (11, ratio(uint(0), uint(1))),
+        "rho indef": (10, tag(30, indef(uint(1), uint(2)))),
+        "rho three elements": (10, tag(30, arr(uint(1), uint(2), uint(3)))),
+        "rho bignum small": (10, tag(30, arr(tag(2, bs(b"\x01")), uint(2)))),
+        "rho bignum tag head 0xd8": (
+            10,
+            tag(30, arr(b"\xd8\x02" + bs(b"\x01"), uint(2))),
+        ),
+        "a0 bignum indefinite bytes": (
+            9,
+            tag(30, arr(uint(1), tag(2, indef_bytes(b"\x02")))),
+        ),
+        "min pool cost 2^64": (16, BIG_2_64),
+        "protocol version minor 2^32": (14, arr(uint(2), uint(1 << 32))),
+        "protocol version indef": (14, indef(uint(2), uint(0))),
+        "protocol version short": (14, arr(uint(2))),
+        "protocol version extra": (14, arr(uint(2), uint(0), uint(0))),
+        "protocol version not an array": (14, uint(2)),
+        "protocol version major 2^32": (14, arr(uint(1 << 32), uint(0))),
+        "protocol version major 20": (14, arr(uint(20), uint(0))),
+        "protocol version major 0": (14, arr(uint(0), uint(0))),
+    }
+    for era in (SHELLEY, ("mary", 4), ("alonzo", 6), BABBAGE):
+        e = _short_era(era)
+        for name, (k, value) in bad.items():
+            V[f"s7 update {name} at {e}"] = (
+                pre_update(era, pp_proposal(mp((uint(k), value)))),
+                era,
+            )
+        # ``decodeProtVer``: the major version may be at most one above the era's
+        # highest (``succVersion (ProtVerHigh era)``).
+        high = {"shelley": 2, "allegra": 3, "mary": 4, "alonzo": 6, "babbage": 8}
+        top = high[era[0]] + 1
+        for major in (top, top + 1, 11):
+            V[f"s7 update protocol version {major}.0 at {e}"] = (
+                pre_update(era, pp_proposal(mp((uint(14), arr(uint(major), uint(0)))))),
+                era,
+            )
+    for era in (SHELLEY, ("alonzo", 6)):
+        e = _short_era(era)
+        nonces = {
+            "neutral": arr(uint(0)),
+            "hash": arr(uint(1), bs(H32)),
+            "neutral indef": indef(uint(0)),
+            "hash indef": indef(uint(1), bs(H32)),
+            "neutral extra": arr(uint(0), bs(H32)),
+            "hash short": arr(uint(1)),
+            "hash extra": arr(uint(1), bs(H32), uint(0)),
+            "tag 2": arr(uint(2), bs(H32)),
+            "hash 31 bytes": arr(uint(1), bs(H32[:31])),
+            "empty": arr(),
+            "not an array": uint(0),
+        }
+        for name, n in nonces.items():
+            V[f"s7 update extra entropy {name} at {e}"] = (
+                pre_update(era, pp_proposal(mp((uint(13), n)))),
+                era,
+            )
+        V[f"s7 update decentralization 3/2 at {e}"] = (
+            pre_update(era, pp_proposal(mp((uint(12), ratio(uint(3), uint(2)))))),
+            era,
+        )
+    for era in (SHELLEY, ("mary", 4)):
+        e = _short_era(era)
+        V[f"s7 update min utxo value 2^64 at {e}"] = (
+            pre_update(era, pp_proposal(mp((uint(15), BIG_2_64)))),
+            era,
+        )
+    bad_int64 = b"\x1b\x80\x00\x00\x00\x00\x00\x00\x00"  # 2^63
+    alonzo_bad = {
+        "coins per utxo 2^64": (17, BIG_2_64),
+        "cost models empty": (18, mp()),
+        "cost models v1 165": (18, mp((uint(0), cost_model(165)))),
+        "cost models v1 167": (18, mp((uint(0), cost_model(167)))),
+        "cost models v1 indef": (18, mp((uint(0), indef(*([uint(0)] * 166))))),
+        "cost models v1 negative": (18, mp((uint(0), cost_model(166, nint(-7))))),
+        "cost models v1 2^63": (18, mp((uint(0), cost_model(166, bad_int64)))),
+        "cost models v1 -2^63": (
+            18,
+            mp((uint(0), cost_model(166, b"\x3b" + b"\x7f" + b"\xff" * 7))),
+        ),
+        "cost models v2 175": (18, mp((uint(1), cost_model(175)))),
+        "cost models v2 174": (18, mp((uint(1), cost_model(174)))),
+        "cost models v1 and v2": (
+            18,
+            mp((uint(0), cost_model(166)), (uint(1), cost_model(175))),
+        ),
+        "cost models v3 251": (18, mp((uint(2), cost_model(251)))),
+        "cost models language 4": (18, mp((uint(4), cost_model(166)))),
+        "cost models language 256": (18, mp((uint(256), cost_model(166)))),
+        "cost models language repeated": (
+            18,
+            mp((uint(0), cost_model(166)), (uint(0), cost_model(166, uint(1)))),
+        ),
+        "cost models language repeated, first short": (
+            18,
+            mp((uint(0), cost_model(10)), (uint(0), cost_model(166))),
+        ),
+        "cost models indef map": (18, indef_map((uint(0), cost_model(166)))),
+        "cost models not a map": (18, arr(cost_model(166))),
+        "cost models params not a list": (18, mp((uint(0), uint(0)))),
+        "prices indef": (19, indef(S6_RATIO, S6_RATIO)),
+        "prices short": (19, arr(S6_RATIO)),
+        "prices extra": (19, arr(S6_RATIO, S6_RATIO, S6_RATIO)),
+        "prices 3/2 and 2/1": (
+            19,
+            arr(ratio(uint(3), uint(2)), ratio(uint(2), uint(1))),
+        ),
+        "prices negative": (19, arr(ratio(nint(-1), uint(2)), S6_RATIO)),
+        "prices bignum tag head 0xd8": (
+            19,
+            arr(S6_RATIO, tag(30, arr(uint(1), b"\xd8\x02" + bs(b"\x02")))),
+        ),
+        "max tx ex units indef": (20, indef(uint(1), uint(1))),
+        "max tx ex units short": (20, arr(uint(1))),
+        "max tx ex units 2^64": (20, arr(BIG_2_64, uint(1))),
+        "max tx ex units 2^64 - 1": (20, arr(word64_max, uint(1))),
+        "max tx ex units negative": (20, arr(nint(-1), uint(1))),
+        "max block ex units null": (21, NULL),
+        "max value size 2^32": (22, uint(1 << 32)),
+        "collateral percentage 65536": (23, uint(65_536)),
+        "max collateral inputs 65536": (24, uint(65_536)),
+    }
+    for era in (("alonzo", 5), ("alonzo", 6), BABBAGE, ("babbage", 8)):
+        e = _short_era(era)
+        for name, (k, value) in alonzo_bad.items():
+            V[f"s7 update {name} at {e}"] = (
+                pre_update(era, pp_proposal(mp((uint(k), value)))),
+                era,
+            )
+
+    # The ``Update`` record and the proposals map.
+    for era in (SHELLEY, ("alonzo", 6), BABBAGE):
+        e = _short_era(era)
+        ppu = mp((uint(0), uint(44)))
+        shapes = {
+            "two genesis keys": arr(
+                mp((bs(GENESIS), ppu), (bs(GENESIS_2), mp((uint(1), uint(2))))), uint(3)
+            ),
+            "two genesis keys unsorted": arr(
+                mp((bs(GENESIS_2), ppu), (bs(GENESIS), mp((uint(1), uint(2))))), uint(3)
+            ),
+            "genesis key repeated": arr(
+                mp((bs(GENESIS), ppu), (bs(GENESIS), mp((uint(1), uint(2))))), uint(3)
+            ),
+            "genesis key repeated, first proposal bad": arr(
+                mp((bs(GENESIS), mp((uint(99), uint(0)))), (bs(GENESIS), ppu)), uint(3)
+            ),
+            "genesis key 27 bytes": pp_proposal(ppu, key=bs(GENESIS[:27])),
+            "genesis key 29 bytes": pp_proposal(ppu, key=bs(GENESIS + b"\x00")),
+            "genesis key as text": pp_proposal(ppu, key=text("g")),
+            "genesis key indefinite bytes": pp_proposal(
+                ppu, key=indef_bytes(GENESIS[:14], GENESIS[14:])
+            ),
+            "proposals indef map": arr(indef_map((bs(GENESIS), ppu)), uint(3)),
+            "proposals not a map": arr(arr(bs(GENESIS), ppu), uint(3)),
+            "proposal not a map": pp_proposal(arr(uint(0), uint(44))),
+            "proposal key as text": pp_proposal(mp((text("a"), uint(1)))),
+            "proposal key negative": pp_proposal(mp((nint(-1), uint(1)))),
+            "proposal key 2^64": pp_proposal(mp((BIG_2_64, uint(1)))),
+            "epoch 2^64 - 1": pp_proposal(ppu, epoch=word64_max),
+            "epoch 2^64": pp_proposal(ppu, epoch=BIG_2_64),
+            "epoch negative": pp_proposal(ppu, epoch=nint(-1)),
+        }
+        for name, update in shapes.items():
+            V[f"s7 update {name} at {e}"] = (pre_update(era, update), era)
+    V.update(_stage7_fuzz_vectors(300))
+    return V
+
+
+def _stage7_fuzz_vectors(count: int, seed: int = 4517) -> dict:
+    """Pre-Conway certificates and update proposals built from random (seeded)
+    choices. Each choice is valid most of the time and broken now and then, so that
+    about half the rows are accepted and the others reach each decoder's checks."""
+    import random
+
+    rnd = random.Random(seed)
+    noise = 0.06
+
+    def pick(*xs):
+        return rnd.choice(xs)
+
+    def either(good, *bad):
+        """``good`` most of the time, else one of ``bad``."""
+        return rnd.choice(bad) if bad and rnd.random() < noise else good
+
+    def integer(v):
+        return uint(v) if v < 1 << 64 else bignum(v)
+
+    def hash_bytes(size):
+        b = bytes(rnd.randrange(256) for _ in range(size))
+        return either(
+            bs(b),
+            bs(b[:-1]),
+            bs(b + b"\x00"),
+            text("x"),
+            indef_bytes(b[:3], b[3:]),
+        )
+
+    def shape(*xs):
+        xs = list(xs)
+        form = either("def", "indef", "short", "extra", "indef extra", "def", "indef")
+        if form == "def" and rnd.random() < 0.15:
+            form = "indef"
+        return {
+            "def": lambda: arr(*xs),
+            "indef": lambda: indef(*xs),
+            "short": lambda: arr(*xs[:-1]),
+            "extra": lambda: arr(*xs, uint(0)),
+            "indef extra": lambda: indef(*xs, uint(0)),
+        }[form]()
+
+    def word(bits):
+        good = uint(pick(0, 1, rnd.randrange(1 << bits), (1 << bits) - 1))
+        return either(
+            good,
+            integer(1 << bits),
+            nint(-1),
+            text("1"),
+            TRUE,
+            NULL,
+            bignum(5),
+        )
+
+    def credential():
+        return shape(uint(either(pick(0, 1), 2)), hash_bytes(28))
+
+    def delta():
+        return either(
+            pick(
+                uint(rnd.randrange(1 << 40)),
+                nint(-rnd.randrange(1, 1 << 40)),
+                bignum(1 << rnd.randrange(64, 80)),
+                tag(3, bs(b"\x01" + bytes(8))),
+            ),
+            text("1"),
+            arr(),
+        )
+
+    def mir():
+        pot = either(pick(uint(0), uint(1)), uint(2), FALSE, nint(-1))
+        if rnd.random() < 0.6:
+            pairs = [(credential(), delta()) for _ in range(rnd.randrange(4))]
+            if pairs and rnd.random() < 0.2:
+                pairs.append((pairs[0][0], delta()))
+            target = (indef_map if rnd.random() < 0.2 else mp)(*pairs)
+        else:
+            target = word(64)
+        return shape(uint(6), shape(pot, target))
+
+    def genesis_delegation():
+        return shape(uint(5), hash_bytes(28), hash_bytes(28), hash_bytes(32))
+
+    def ratio_value(unit):
+        d = pick(1, 2, 3, 10, 1000, (1 << 64) - 1)
+        n = rnd.randrange(d + 1) if unit else pick(0, 1, 3, 7, d * 3)
+        return either(
+            pick(ratio(integer(n), integer(d)), tag(30, indef(integer(n), integer(d)))),
+            ratio(integer(d + 1), integer(d)),
+            ratio(nint(-1), uint(2)),
+            ratio(integer(1 << 64), uint(1)),
+            arr(integer(n), integer(d)),
+            uint(1),
+        )
+
+    def field_value(k, era):
+        if k in (0, 1, 5, 6, 15, 16, 17):
+            return word(64)
+        if k in (2, 3, 7, 22):
+            return word(32)
+        if k in (4, 8, 23, 24):
+            return word(16)
+        if k in (9,):
+            return ratio_value(False)
+        if k in (10, 11, 12):
+            return ratio_value(True)
+        if k == 13:
+            return either(
+                pick(arr(uint(0)), shape(uint(1), hash_bytes(32))),
+                arr(uint(2), bs(H32)),
+                arr(),
+                uint(0),
+            )
+        if k == 14:
+            high = {2: 2, 3: 3, 4: 4, 5: 6, 6: 6, 7: 8, 8: 8}[era[1]]
+            major = either(rnd.randrange(high + 2), high + 2, 13, 14, 1 << 32)
+            return shape(integer(major), word(32))
+        if k == 18:
+            pairs = []
+            for _ in range(rnd.randrange(1, 3)):
+                lang = either(pick(0, 1), 2, 3, 4)
+                n = {0: 166, 1: 175}.get(lang, 251) + either(0, -1, 1)
+                v = either(
+                    pick(uint(0), nint(-5), uint(rnd.randrange(1 << 32))),
+                    b"\x1b\x80\x00\x00\x00\x00\x00\x00\x00",
+                    text("1"),
+                )
+                params = (indef if rnd.random() < 0.2 else arr)(*([v] * n))
+                pairs.append((uint(lang), params))
+            return (indef_map if rnd.random() < 0.2 else mp)(*pairs)
+        if k == 19:
+            return either(
+                arr(ratio_value(False), ratio_value(False)),
+                indef(S6_RATIO, S6_RATIO),
+                arr(S6_RATIO),
+                arr(S6_RATIO, S6_RATIO, S6_RATIO),
+            )
+        if k in (20, 21):
+            return either(
+                arr(word(63), word(63)),
+                indef(uint(1), uint(1)),
+                arr(uint(1)),
+                arr(uint((1 << 64) - 1), uint(1)),
+                NULL,
+            )
+        return word(64)
+
+    def ppu(era):
+        valid = {
+            2: list(range(17)),
+            3: list(range(17)),
+            4: list(range(17)),
+            5: [k for k in range(25) if k != 15],
+            6: [k for k in range(25) if k != 15],
+            7: [k for k in range(25) if k not in (12, 13, 15)],
+            8: [k for k in range(25) if k not in (12, 13, 15)],
+        }[era[1]]
+        keys = rnd.sample(valid, rnd.randrange(4))
+        if rnd.random() < noise:
+            keys.append(rnd.randrange(27))
+        if keys and rnd.random() < noise:
+            keys.append(keys[0])
+        pairs = [(uint(k), field_value(k, era)) for k in keys]
+        if rnd.random() < noise:
+            pairs.append((text("a"), uint(0)))
+        return (indef_map if rnd.random() < 0.2 else mp)(*pairs)
+
+    def update(era):
+        pairs = [(hash_bytes(28), ppu(era)) for _ in range(rnd.randrange(1, 4))]
+        if rnd.random() < 0.1:
+            pairs.append((pairs[0][0], ppu(era)))
+        proposals = (indef_map if rnd.random() < 0.1 else mp)(*pairs)
+        epoch = word(64)
+        if rnd.random() < noise:
+            return shape(proposals, epoch)
+        return arr(proposals, epoch)
+
+    V = {}
+    for i in range(count):
+        era = rnd.choice(PRE_CONWAY)
+        kind = rnd.randrange(3)
+        if kind < 2 and rnd.random() < 0.05:
+            # Conway refuses both tags, whatever follows them.
+            era = pick(("conway", 9), ("conway", 10))
+            cert = mir() if kind == 0 else genesis_delegation()
+            raw = tx(body(certs(cert)))
+        elif kind == 0:
+            raw = pre_certs(era, *[mir() for _ in range(rnd.randrange(1, 3))])
+        elif kind == 1:
+            raw = pre_certs(era, genesis_delegation())
+        else:
+            raw = pre_update(era, update(era))
+        V[f"s7 fuzz {i}"] = (raw, era)
+    return V
+
+
 # --- independent CBOR item boundaries (for the expected hashes) --------------------
 
 
@@ -3527,9 +4220,6 @@ _S7_WITNESS_KEYS = {
     6: "plutus v2",
     7: "plutus v3",
 }
-# Bases pycardano cannot decode at all (no genesis delegation or MIR certificate):
-# their rows would say nothing about byte strings.
-_S7_SKIP_BASES = ("genesis delegation", "mir to")
 
 
 def _s7_byte_strings(raw: bytes, string_major: int = 2):
@@ -3588,8 +4278,6 @@ def stage7_bytes_vectors(accepted: list) -> dict:
     V = {}
     seen = set()
     for name, raw, (era, pv) in accepted:
-        if any(skip in name for skip in _S7_SKIP_BASES):
-            continue
         # Text strings too (review of M7.1.4d): ``decodeString`` has the same gate
         # (``Decoding/Decoder.hs:1555-1561``), so the ``Url`` and ``DnsName`` fields
         # refuse an indefinite one with "expected string" below version 12; metadata
@@ -3820,11 +4508,18 @@ def build() -> dict:
     V.update(stage4_vectors())
     V.update(stage5_vectors())
     V.update(stage6_vectors())
+    pre_conway = stage7_vectors()
+    V.update(pre_conway)
     V.update(stage7_fixed_vectors())
     answers = ask_oracle([("tx", era, pv, raw) for raw, (era, pv) in V.values()])
-    # Stage 7 byte-string rows derive from the vectors Haskell accepts.
+    # Stage 7 byte-string rows derive from the vectors Haskell accepts, the
+    # pre-Conway certificate and update vectors (``stage7_vectors``) aside.
     S7 = stage7_bytes_vectors(
-        [(name, raw, ep) for (name, (raw, ep)), a in zip(V.items(), answers) if a["ok"]]
+        [
+            (name, raw, ep)
+            for (name, (raw, ep)), a in zip(V.items(), answers)
+            if a["ok"] and name not in pre_conway
+        ]
     )
     answers += ask_oracle([("tx", era, pv, raw) for raw, (era, pv) in S7.values()])
     V.update(S7)
@@ -3845,7 +4540,7 @@ def build() -> dict:
             # Haskell re-encodes the transaction array: a definite array, with the
             # is-valid flag even when it was sent without.
             entry["haskell_reencode"] = a["canonical_reencode"]
-        if a["ok"] and name.startswith(("s2 ", "s3 ", "s4 ", "s5 ", "s6 ")):
+        if a["ok"] and name.startswith(("s2 ", "s3 ", "s4 ", "s5 ", "s6 ", "s7 ")):
             hashes = expected_hashes(raw)
             for kind in ("witnesses", "auxdata"):
                 if f"{kind}_cbor" in hashes:

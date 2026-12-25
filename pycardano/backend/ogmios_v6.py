@@ -1,5 +1,6 @@
 import inspect
 import time
+from fractions import Fraction
 from typing import Any, Dict, List, Optional, Union
 
 from cachetools import Cache, LRUCache, TTLCache, func
@@ -159,9 +160,8 @@ class OgmiosV6ChainContext(ChainContext):
             return False
 
     @staticmethod
-    def _fraction_parser(fraction: str) -> float:
-        x, y = fraction.split("/")
-        return int(x) / int(y)
+    def _fraction_parser(fraction: str) -> Fraction:
+        return Fraction(fraction)
 
     @property
     def protocol_param(self) -> ProtocolParameters:
@@ -190,18 +190,26 @@ class OgmiosV6ChainContext(ChainContext):
                 ),
                 key_deposit=protocol_parameters.stake_credential_deposit.lovelace,
                 pool_deposit=protocol_parameters.stake_pool_deposit.lovelace,
-                pool_influence=eval(protocol_parameters.stake_pool_pledge_influence),
-                monetary_expansion=eval(protocol_parameters.monetary_expansion),
-                treasury_expansion=eval(protocol_parameters.treasury_expansion),
+                pool_influence=self._fraction_parser(
+                    protocol_parameters.stake_pool_pledge_influence
+                ),
+                monetary_expansion=self._fraction_parser(
+                    protocol_parameters.monetary_expansion
+                ),
+                treasury_expansion=self._fraction_parser(
+                    protocol_parameters.treasury_expansion
+                ),
                 decentralization_param=None,  # type: ignore[arg-type]
                 extra_entropy=protocol_parameters.extra_entropy,
                 protocol_major_version=protocol_parameters.version.get("major"),
                 protocol_minor_version=protocol_parameters.version.get("minor"),
                 min_utxo=None,  # type: ignore[arg-type]
-                price_mem=eval(
+                price_mem=self._fraction_parser(
                     protocol_parameters.script_execution_prices.get("memory")
                 ),
-                price_step=eval(protocol_parameters.script_execution_prices.get("cpu")),
+                price_step=self._fraction_parser(
+                    protocol_parameters.script_execution_prices.get("cpu")
+                ),
                 max_tx_ex_mem=protocol_parameters.max_execution_units_per_transaction.get(
                     "memory"
                 ),
@@ -392,13 +400,13 @@ class OgmiosV6ChainContext(ChainContext):
     def _parse_cost_models(self, plutus_cost_models):
         ogmios_cost_models = plutus_cost_models or {}
 
-        # Ogmios returns each cost model as an array of operation costs already
-        # in the ledger's canonical parameter order. The script integrity hash
-        # is computed over that canonical order, so it MUST be preserved. Key
-        # each entry by its zero-padded position rather than zipping against a
-        # name list: keying by name (and sorting those names) permutes the costs
-        # away from canonical order, producing a wrong script integrity hash that
-        # passes `evaluateTransaction` but is rejected on submit.
+        # Ogmios returns each cost model as an array of operation costs in the
+        # ledger's canonical parameter order, and the script integrity hash is
+        # computed over the full array. Key each entry by its zero-padded
+        # position over the whole array. Zipping against the hardcoded
+        # parameter-name lists (V1 166, V2 175 entries) would drop every cost
+        # past that length, producing a script integrity hash that passes
+        # `evaluateTransaction` but is rejected on submit.
         cost_models = {}
         for ogmios_key, pycardano_key in (
             ("plutus:v1", "PlutusV1"),
