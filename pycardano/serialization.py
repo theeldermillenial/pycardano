@@ -1237,6 +1237,23 @@ def _defer_to_scan(value: Any, immutable: bool) -> Any:
     raise _DeferToScan
 
 
+# cbor2 resolves these tags itself: 28 marks a value that 29 may reference again,
+# 256 opens a string-reference namespace whose strings 25 may reference. The value
+# then arrives without its tag (28, 256) or as a copy of another one (29, 25), so a
+# ledger decoder would take, say, ``256(258([...]))`` for a set. cborg knows none of
+# them and no ledger decoder skips a tag, so the 11.2.4 node refuses each one where
+# a ledger value starts (for 256 in a set, ``Expecteg tag 258 but got tag 256``).
+# Kept as plain tags, they are refused as any unexpected tag is.
+_REFERENCE_TAGS = (25, 28, 29, 256)
+
+
+def _keep_tag(tag: int) -> Callable[[Any, bool], Any]:
+    def decode(value: Any, immutable: bool) -> CBORTag:
+        return CBORTag(tag, value)
+
+    return decode
+
+
 def _decode_self_describe(value: Any, immutable: bool) -> Any:
     # cbor2's built-in decoder for this tag decodes the content as immutable even
     # outside of map keys. A registered decoder receives it decoded for its position.
@@ -1251,9 +1268,9 @@ def _decode_self_describe(value: Any, immutable: bool) -> Any:
 
 
 # Tags whose decoded value no longer mirrors the wire structure in the way the scan
-# route expects: shared references (28, 29) resolve to an object the scan does not
-# revisit, and regular expressions (35) and MIME messages (36) keep the decoded
-# string inside the result. Deferring keeps both routes identical for them.
+# route expects: regular expressions (35) and MIME messages (36) keep the decoded
+# string inside the result. Deferring keeps both routes identical for them. The
+# reference tags (25, 28, 29, 256) stay tags on both routes.
 _HOOKED_SEMANTIC_DECODERS = {
     # Bignums decode to ``BigNum``, an ``int`` that remembers its encoding, so that
     # fixed-width integer fields can refuse them as Haskell's decodeWord* does.
@@ -1264,8 +1281,7 @@ _HOOKED_SEMANTIC_DECODERS = {
     30: decode_rational,
     258: _decode_ordered_set,
     55799: _decode_self_describe,
-    28: _defer_to_scan,
-    29: _defer_to_scan,
+    **{tag: _keep_tag(tag) for tag in _REFERENCE_TAGS},
     35: _defer_to_scan,
     36: _defer_to_scan,
 }
@@ -1301,6 +1317,19 @@ _HAS_DECODE_HOOKS = _cbor2_has_decode_hooks()
 _HOOKED_DECODE_FALLBACKS: Dict[str, int] = {"deferred": 0, "invalid": 0}
 
 
+def _max_depth(payload: bytes) -> int:
+    """No nesting bound short of the input itself.
+
+    cborg has no nesting limit: plutus-core's ``decodeData`` and cardano-ledger's
+    decoders (``Timelock``, ...) take any depth the bytes hold, and the 11.2.4 node
+    accepts a transaction with Plutus data nested 1000 deep or a native script nested
+    2000 deep. cbor2 refuses more than ``max_depth`` (400 by default) containers; it
+    decodes iteratively, so the bound can be the one the input sets: every level takes
+    at least one byte.
+    """
+    return max(len(payload), 1) + 1
+
+
 def _loads_hooked(payload: bytes) -> Any:
     """Decode in a single cbor2 pass, building indefinite-length types in the hooks."""
     stream = BytesIO(payload)
@@ -1308,6 +1337,7 @@ def _loads_hooked(payload: bytes) -> Any:
         stream,
         semantic_decoders=_HOOKED_SEMANTIC_DECODERS,
         allow_duplicate_keys=False,
+        max_depth=_max_depth(payload),
         **_DECODE_HOOKS,
     ).decode()
     if stream.read(1):
@@ -1323,9 +1353,12 @@ def _loads_scan(payload: bytes, **kwargs: Any) -> Any:
     semantic_decoders.setdefault(3, decode_negative_bignum)
     semantic_decoders.setdefault(30, decode_rational)
     semantic_decoders.setdefault(55799, _decode_self_describe)
+    for tag in _REFERENCE_TAGS:
+        semantic_decoders.setdefault(tag, _keep_tag(tag))
     # Duplicate keys collapse into a single entry on decode, which loses data and
     # makes the original encoding impossible to reproduce. Reject them by default.
     kwargs.setdefault("allow_duplicate_keys", False)
+    kwargs.setdefault("max_depth", _max_depth(payload))
     try:
         value = cbor2.loads(payload, semantic_decoders=semantic_decoders, **kwargs)
     except cbor2.CBORDecodeError as exc:

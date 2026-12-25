@@ -986,17 +986,35 @@ class RawPlutusData(CBORSerializable):
         CBORTag,
     )  # equal to RawDatum parameter list
     def from_primitive(cls: Type[RawPlutusData], value: RawDatum) -> RawPlutusData:
-        def _normalize(obj):
+        def _nested(obj) -> bool:
+            return isinstance(obj, CBORTag) and isinstance(obj.value, (tuple, list))
+
+        def _normalize(root):
             # cbor2 6.x decodes arrays nested inside a CBORTag value as tuples
             # (immutable mode). Normalize them back to lists so that decoded
             # RawPlutusData compares equal to a programmatically constructed one
             # and downstream list handling works. This is byte-safe because
             # to_primitive re-derives the indefinite/definite framing.
-            if isinstance(obj, CBORTag) and isinstance(obj.value, tuple):
-                return CBORTag(tag=obj.tag, value=[_normalize(v) for v in obj.value])
-            elif isinstance(obj, CBORTag) and isinstance(obj.value, list):
-                return CBORTag(tag=obj.tag, value=[_normalize(v) for v in obj.value])
-            return obj
+            #
+            # Iterative (an explicit stack of the tags being rebuilt): Plutus data may
+            # nest constructors deeper than Python's recursion limit, and the 11.2.4
+            # node accepts such data (``decodeData`` has no nesting limit).
+            if not _nested(root):
+                return root
+            stack = [(root, iter(root.value), [])]
+            while True:
+                tag, rest, fields = stack[-1]
+                for v in rest:
+                    if _nested(v):
+                        stack.append((v, iter(v.value), []))
+                        break
+                    fields.append(v)
+                else:
+                    stack.pop()
+                    rebuilt = CBORTag(tag=tag.tag, value=fields)
+                    if not stack:
+                        return rebuilt
+                    stack[-1][2].append(rebuilt)
 
         return cls(_normalize(value))
 
@@ -1111,70 +1129,123 @@ def _check_bounded_bytes(data: bytes, offset: int) -> int:
     return offset + 1
 
 
-def _check_data_list(data: bytes, start: int) -> int:
+_TYPE_NAMES = {3: "TypeString", 7: "simple value or float"}
+
+
+class _Items:
+    """``Data`` items still to read in one open list or map.
+
+    ``left`` counts them for a definite length; for an indefinite one it is ``None``
+    and a break ends the sequence, which in a map may only come after a value
+    (``key`` tracks whether the next item is a key)."""
+
+    __slots__ = ("left", "is_map", "key")
+
+    def __init__(self, left: Optional[int], is_map: bool = False):
+        self.left = left
+        self.is_map = is_map
+        self.key = True
+
+
+class _ExpectBreak:
+    """The end of an indefinite ``decodeConstrExtended`` list: only a break may follow
+    its two items. ``tag_offset`` is where the tag 102 starts."""
+
+    __slots__ = ("tag_offset",)
+
+    def __init__(self, tag_offset: int):
+        self.tag_offset = tag_offset
+
+
+def _open_data_list(data: bytes, start: int, stack: list) -> int:
+    """Read the head of a list of ``Data`` (``decodeList``) and open it."""
     major, count, offset = _cbor_head(data, start)
     if major != 4:
         raise _plutus_data_error(start, "expected list len or indef")
-    if count is None:
-        while data[offset] != 0xFF:
-            offset = _check_data(data, offset)
-        return offset + 1
-    for _ in range(count):
-        offset = _check_data(data, offset)
+    stack.append(_Items(count))
     return offset
 
 
-_TYPE_NAMES = {3: "TypeString", 7: "simple value or float"}
+def _open_constr_extended(data: bytes, tag_offset: int, after: int, stack: list) -> int:
+    """``decodeConstrExtended``: a list of exactly a ``Word64`` and a list of fields.
+
+    Reads the outer head and the constructor index and opens the fields; for an
+    indefinite outer list it first stacks the break that must close it."""
+    major, count, after = _cbor_head(data, after)
+    if major != 4:
+        raise _plutus_data_error(tag_offset, "expected list len or indef")
+    if count is not None and count != 2:
+        raise _plutus_data_error(tag_offset, "Expected exactly two elements")
+    if data[after] >> 5 != 0:
+        raise _plutus_data_error(after, "expected word")
+    after = _cbor_head(data, after)[2]
+    if count is None:
+        stack.append(_ExpectBreak(tag_offset))
+    return _open_data_list(data, after, stack)
 
 
 def _check_data(data: bytes, offset: int) -> int:
     """Check the ``Data`` item at ``offset`` as ``decodeData`` reads it; return where it
-    ends."""
-    initial = data[offset]
-    major = initial >> 5
-    if major in (0, 1):
-        return _cbor_head(data, offset)[2]
-    if major == 2:
-        return _check_bounded_bytes(data, offset)
-    if major == 4:
-        return _check_data_list(data, offset)
-    if major == 5:
-        _, count, after = _cbor_head(data, offset)
-        if count is None:
-            while data[after] != 0xFF:
-                after = _check_data(data, _check_data(data, after))
-            return after + 1
-        for _ in range(count):
-            after = _check_data(data, _check_data(data, after))
-        return after
-    if major == 6:
-        if initial in (0xC2, 0xC3):
-            # ``decodeBoundedBigInteger``: the payload is a bounded byte string.
-            if data[offset + 1] >> 5 != 2:
-                raise _plutus_data_error(offset, "Bignum must contain a byte string")
-            return _check_bounded_bytes(data, offset + 1)
-        _, tag, after = _cbor_head(data, offset)
-        if 121 <= tag <= 127 or 1280 <= tag <= 1400:  # type: ignore[operator]
-            return _check_data_list(data, after)
-        if tag == 102:
-            # ``decodeConstrExtended``: a list of exactly a ``Word64`` and a list.
-            major, count, after = _cbor_head(data, after)
-            if major != 4:
-                raise _plutus_data_error(offset, "expected list len or indef")
-            if count is not None and count != 2:
-                raise _plutus_data_error(offset, "Expected exactly two elements")
-            if data[after] >> 5 != 0:
-                raise _plutus_data_error(after, "expected word")
-            after = _check_data_list(data, _cbor_head(data, after)[2])
-            if count is None:
-                if data[after] != 0xFF:
-                    raise _plutus_data_error(offset, "Expected exactly two elements")
-                after += 1
-            return after
-        raise _plutus_data_error(offset, f"Unrecognized tag {tag}")
-    raise _plutus_data_error(
-        offset, f"Unrecognized value of type {_TYPE_NAMES.get(major, major)}"
-    )
+    ends.
+
+    Iterative, with an explicit stack: ``decodeData`` has no nesting limit, and the
+    11.2.4 node accepts Plutus data nested 1000 deep, past Python's recursion limit.
+    """
+    stack: list = [_Items(1)]
+    while stack:
+        top = stack[-1]
+        if type(top) is _ExpectBreak:
+            if data[offset] != 0xFF:
+                raise _plutus_data_error(
+                    top.tag_offset, "Expected exactly two elements"
+                )
+            offset += 1
+            stack.pop()
+            continue
+        if top.left is None:
+            if data[offset] == 0xFF and top.key:
+                offset += 1
+                stack.pop()
+                continue
+        elif top.left == 0:
+            stack.pop()
+            continue
+        else:
+            top.left -= 1
+        if top.is_map:
+            top.key = not top.key
+        initial = data[offset]
+        major = initial >> 5
+        if major in (0, 1):
+            offset = _cbor_head(data, offset)[2]
+        elif major == 2:
+            offset = _check_bounded_bytes(data, offset)
+        elif major == 4:
+            offset = _open_data_list(data, offset, stack)
+        elif major == 5:
+            _, count, offset = _cbor_head(data, offset)
+            stack.append(_Items(None if count is None else 2 * count, is_map=True))
+        elif major == 6:
+            if initial in (0xC2, 0xC3):
+                # ``decodeBoundedBigInteger``: the payload is a bounded byte string.
+                if data[offset + 1] >> 5 != 2:
+                    raise _plutus_data_error(
+                        offset, "Bignum must contain a byte string"
+                    )
+                offset = _check_bounded_bytes(data, offset + 1)
+                continue
+            _, tag, after = _cbor_head(data, offset)
+            if 121 <= tag <= 127 or 1280 <= tag <= 1400:  # type: ignore[operator]
+                offset = _open_data_list(data, after, stack)
+            elif tag == 102:
+                offset = _open_constr_extended(data, offset, after, stack)
+            else:
+                raise _plutus_data_error(offset, f"Unrecognized tag {tag}")
+        else:
+            raise _plutus_data_error(
+                offset, f"Unrecognized value of type {_TYPE_NAMES.get(major, major)}"
+            )
+    return offset
 
 
 def check_plutus_data(data: bytes, start: int = 0, end: Optional[int] = None) -> None:

@@ -28,7 +28,7 @@ from pycardano.plutus import (
     id_map,
     plutus_script_hash,
 )
-from pycardano.serialization import ByteString, IndefiniteList, RawCBOR
+from pycardano.serialization import ByteString, IndefiniteList, RawCBOR, original_cbor
 
 
 @dataclass
@@ -782,3 +782,21 @@ def test_redeemer_data_is_checked():
         RedeemerMap.from_cbor(raw)
     with pytest.raises(DeserializeException, match="Unrecognized tag 200"):
         RedeemerValue.from_cbor(bytes.fromhex("82d8c880820101"))
+
+
+@pytest.mark.parametrize(
+    "cbor_hex",
+    [
+        "81" * 20000 + "00",  # a list in a list ... 20000 deep
+        "d87981" * 5000 + "00",  # constructors
+        "a100" * 5000 + "00",  # maps
+        "d8669f0081" * 2000 + "00" + "ff" * 2000,  # 102([_ 0, [...]])
+    ],
+)
+def test_data_has_no_nesting_limit(cbor_hex):
+    # plutus-core's ``decodeData`` has none: the 11.2.4 node accepts a transaction
+    # whose datum or redeemer nests 15000 deep (VNODE-526's frozen oracle rows).
+    # Decoding only: re-encoding such a value still recurses (cbor2's encoder).
+    raw = bytes.fromhex(cbor_hex)
+    check_plutus_data(raw)
+    assert original_cbor(RawPlutusData.from_cbor(raw)) == raw
