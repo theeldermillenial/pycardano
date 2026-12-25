@@ -25,7 +25,6 @@ from pycardano._strict import (
     int64,
     invalid_key,
     is_indefinite_array,
-    recd,
     reward_account,
     size_mismatch,
     word16,
@@ -78,6 +77,7 @@ from pycardano.serialization import (
     set_memo,
 )
 from pycardano.types import typechecked
+from pycardano.update import Update
 from pycardano.witness import TransactionWitnessSet
 
 __all__ = [
@@ -892,14 +892,11 @@ def _decode_update(value: Any) -> Any:
     # ``TxBody.hs:186-261``): from version 9 it is an unknown key.
     if decoding_cbor() and decoding_protocol_version() >= 9:
         raise DeserializeException("TxBodyRaw: not a valid key: 6 (update)")
-    if decoding_cbor():
+    if decoding_cbor() or isinstance(value, (list, tuple)):
         # ``decode (RecD Update <! From <! From)`` (cardano-ledger-shelley
-        # ``PParams.hs:269-271``): a definite array of exactly the proposed updates
-        # and an ``EpochNo``. The proposed updates themselves are kept undecoded.
-        if not isinstance(value, (list, tuple, IndefiniteList)):
-            raise DeserializeException("expected list len or indef")
-        recd(value, 2)
-        word64(value[1], "EpochNo")
+        # ``PParams.hs:269-271``): a definite array of exactly the proposed updates,
+        # each the era's ``PParamsUpdate``, and an ``EpochNo``.
+        return Update.from_primitive(value)
     return value
 
 
@@ -999,10 +996,12 @@ class TransactionBody(MapCBORSerializable):
         },
     )
 
-    update: Any = field(
+    update: Optional[Update] = field(
         default=None,
         metadata={"key": 6, "optional": True, "object_hook": _decode_update},
     )
+    """The protocol parameter update proposal, Shelley to Babbage (an
+    :class:`~pycardano.update.Update`)."""
 
     auxiliary_data_hash: Optional[AuxiliaryDataHash] = field(
         default=None, metadata={"key": 7, "optional": True}

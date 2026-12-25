@@ -2,12 +2,31 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum, unique
-from typing import Any, ClassVar, FrozenSet, Optional, Tuple, Type, TypeVar, Union
+from typing import (
+    Any,
+    ClassVar,
+    Dict,
+    FrozenSet,
+    Optional,
+    Tuple,
+    Type,
+    TypeVar,
+    Union,
+)
 
 from pprintpp import pformat
 
+from pycardano._cborg import (
+    cborg_hash,
+    cborg_integer,
+    cborg_word,
+    expect_list,
+    indefinite_bytes,
+    map_pairs,
+)
 from pycardano._immutable import ImmutableValue, _set
 from pycardano._strict import (
+    RECORD,
     SUM,
     check_arity,
     check_tag,
@@ -30,10 +49,12 @@ from pycardano.exception import (
 from pycardano.hash import (
     CIP129_PAYLOAD_SIZE,
     VERIFICATION_KEY_HASH_SIZE,
+    VRF_KEY_HASH_SIZE,
     AnchorDataHash,
     PoolKeyHash,
     ScriptHash,
     VerificationKeyHash,
+    VrfKeyHash,
     _hash_bytes,
     _hash_bytes_from_primitive,
     _typed_hash,
@@ -71,6 +92,10 @@ __all__ = [
     "UpdateDRepCertificate",
     "GovernanceCredential",
     "GovernanceKeyType",
+    "GenesisKeyDelegation",
+    "MIRPot",
+    "MoveInstantaneousRewards",
+    "MoveInstantaneousRewardsCert",
 ]
 
 from pycardano.pool_params import PoolParams
@@ -732,6 +757,9 @@ class DRep(ImmutableValue, ArrayCBORSerializable):
 # ``TxCert.hs:729-765``).
 _FIRST_CONWAY_CERTIFICATE_CODE = 7
 
+# The genesis delegation and MIR tags, which Conway refuses (``TxCert.hs:720-727``).
+_RETIRED_CERTIFICATE_CODES = (5, 6)
+
 
 class _TxCert(CodedSerializable):
     """A certificate: one alternative of Haskell's ``TxCert`` sum.
@@ -767,12 +795,17 @@ class _TxCert(CodedSerializable):
     @classmethod
     def from_primitive(cls, values):
         if (
-            cls._CODE >= _FIRST_CONWAY_CERTIFICATE_CODE
-            and decoding_cbor()
-            and decoding_protocol_version() < 9
+            decoding_cbor()
             and isinstance(values, (list, tuple, IndefiniteList))
             and values
             and values[0] == cls._CODE
+            and (
+                # Conway's tags are unknown before version 9; the genesis delegation
+                # and MIR tags fail with Conway's texts from it, before any field.
+                cls._CODE >= _FIRST_CONWAY_CERTIFICATE_CODE
+                if decoding_protocol_version() < 9
+                else cls._CODE in _RETIRED_CERTIFICATE_CODES
+            )
         ):
             raise cls._haskell_unknown_key(cls._CODE)
         return super().from_primitive(values)
@@ -868,6 +901,164 @@ class PoolRetirement(_TxCert):
 
     epoch: int = field(metadata={"object_hook": word_hook(word64, "EpochNo")})
     """The epoch number when the pool will retire"""
+
+
+def _genesis_key_hash(value: Any) -> VerificationKeyHash:
+    # ``KeyHash GenesisRole`` / ``KeyHash GenesisDelegate``: ``decodeHash`` of 28 bytes.
+    if not decoding_cbor():
+        return VerificationKeyHash.from_primitive(value)
+    return VerificationKeyHash(cborg_hash(value, VERIFICATION_KEY_HASH_SIZE))
+
+
+def _vrf_key_hash(value: Any) -> VrfKeyHash:
+    # ``VRFVerKeyHash GenDelegVRF``: ``decodeHash`` of 32 bytes.
+    if not decoding_cbor():
+        return VrfKeyHash.from_primitive(value)
+    return VrfKeyHash(cborg_hash(value, VRF_KEY_HASH_SIZE))
+
+
+@dataclass(repr=False)
+class GenesisKeyDelegation(_TxCert):
+    """A genesis key delegation certificate, Shelley to Babbage: ``GenesisDelegCert
+    !(KeyHash GenesisRole) !(KeyHash GenesisDelegate) !(VRFVerKeyHash GenDelegVRF)``
+    (cardano-ledger-shelley ``TxCert.hs:294-299``).
+
+    ``[5, genesis key hash, delegate key hash, VRF key hash]``: tag 5 of the
+    ``decodeRecordSum "ShelleyTxCert"`` decoder, four elements in all
+    (``TxCert.hs:528-532``), encoded by ``encodeGenesisDelegCert`` (``TxCert.hs:
+    500-505``). From protocol version 9 Conway refuses the tag: "Genesis delegation
+    certificates are no longer supported".
+    """
+
+    _CODE: int = field(init=False, default=5)
+
+    genesis_hash: VerificationKeyHash = field(
+        metadata={"object_hook": _genesis_key_hash}
+    )
+    """The hash of the genesis key that delegates"""
+
+    genesis_delegate_hash: VerificationKeyHash = field(
+        metadata={"object_hook": _genesis_key_hash}
+    )
+    """The hash of the key the genesis key delegates to"""
+
+    vrf_keyhash: VrfKeyHash = field(metadata={"object_hook": _vrf_key_hash})
+    """The hash of the delegate's VRF verification key"""
+
+
+@unique
+class MIRPot(Enum):
+    """``data MIRPot = ReservesMIR | TreasuryMIR``, encoded as the ``Word8`` 0 or 1
+    (cardano-ledger-shelley ``TxCert.hs:329-343``)."""
+
+    RESERVES = 0
+    TREASURY = 1
+
+
+def _decode_mir_pot(value: Any) -> MIRPot:
+    # ``decodeWord >>= \\case 0 -> ..; 1 -> ..; k -> invalidKey k``: a word that is not
+    # a pot is an unknown key of ``MIRPot``.
+    if isinstance(value, MIRPot):
+        return value
+    word = cborg_word(value)
+    if word == MIRPot.RESERVES.value:
+        return MIRPot.RESERVES
+    if word == MIRPot.TREASURY.value:
+        return MIRPot.TREASURY
+    raise DeserializeException(
+        f"An error occured while decoding MIRPot not a valid key:.\nError: {value}"
+    )
+
+
+def _decode_mir_target(value: Any) -> Union[Dict[StakeCredential, int], int]:
+    # ``DecCBOR MIRTarget`` (``TxCert.hs:366-372``) peeks at the token: a map is
+    # ``StakeAddressesMIR (Map (Credential Staking) DeltaCoin)``, anything else is
+    # ``SendToOppositePotMIR Coin`` (``decodeWord64``). ``DeltaCoin`` is an
+    # ``Integer`` (``decodeInteger``), so it may be negative or a bignum. The map is
+    # ``decodeMap``: below version 9 a repeated credential keeps the last entry, after
+    # every pair has decoded (``Map.fromList``).
+    if not decoding_cbor():
+        if isinstance(value, dict):
+            return dict(value)
+        return value
+    try:
+        pairs = map_pairs(value)
+    except DeserializeException:
+        return cborg_word(value)
+    rewards: Dict[StakeCredential, int] = {}
+    for credential, delta in pairs:
+        key = StakeCredential.from_primitive(credential)
+        if indefinite_bytes(credential[1]):
+            # ``decodeHash`` reads a definite-length byte string only. (M7.1.4d
+            # brings the same check to every credential; this one is the MIR map's.)
+            raise DeserializeException("expected bytes")
+        rewards[key] = cborg_integer(delta)
+    return rewards
+
+
+@dataclass(repr=False)
+class MoveInstantaneousRewards(ArrayCBORSerializable):
+    """``MIRCert {mirPot :: MIRPot, mirRewards :: MIRTarget}`` (cardano-ledger-shelley
+    ``TxCert.hs:356-396``): rewards moved from a pot to stake credentials, or a
+    transfer to the other pot.
+
+    ``rewards`` is either a map from stake credential to a ``DeltaCoin`` (an integer,
+    negative allowed by the decoder; the ledger rules restrict it), the
+    ``StakeAddressesMIR`` target, or an amount of lovelace, ``SendToOppositePotMIR``.
+
+    Decoded by ``decodeRecordNamed "MIRCert" (const 2)``: a definite or an indefinite
+    array, the pot and the target, then the size. Encoded as a definite array of two
+    with the map in Haskell's ``Map`` order (by credential: script hashes first).
+    """
+
+    pot: MIRPot
+    """The pot the rewards come from"""
+
+    rewards: Union[Dict[StakeCredential, int], int]
+    """Stake credentials and their reward deltas, or the lovelace sent to the other
+    pot"""
+
+    @classmethod
+    def from_primitive(
+        cls: Type[MoveInstantaneousRewards],
+        value: Any,
+        type_args: Optional[tuple] = None,
+    ) -> MoveInstantaneousRewards:
+        values = value
+        if not decoding_cbor():
+            if isinstance(values, MoveInstantaneousRewards):
+                return values
+            check_arity("MoveInstantaneousRewards", values, 2)
+            return cls(
+                pot=_decode_mir_pot(values[0]), rewards=_decode_mir_target(values[1])
+            )
+        expect_list(values)
+        if len(values) < 2:
+            # Haskell reads the missing fields from whatever follows the array.
+            size_mismatch(RECORD, "MIRCert", values, 2)
+        obj = cls(pot=_decode_mir_pot(values[0]), rewards=_decode_mir_target(values[1]))
+        size_mismatch(RECORD, "MIRCert", values, 2)
+        return obj
+
+    def to_shallow_primitive(self) -> list:
+        rewards = self.rewards
+        if isinstance(rewards, dict):
+            rewards = {k: rewards[k] for k in sorted(rewards)}
+        return [self.pot.value, rewards]
+
+
+@dataclass(repr=False)
+class MoveInstantaneousRewardsCert(_TxCert):
+    """A move instantaneous rewards certificate, Shelley to Babbage:
+    ``ShelleyTxCertMir MIRCert``, ``[6, [pot, target]]`` (tag 6 of the
+    ``decodeRecordSum "ShelleyTxCert"`` decoder, two elements in all,
+    cardano-ledger-shelley ``TxCert.hs:533-535``). From protocol version 9 Conway
+    refuses the tag: "MIR certificates are no longer supported"."""
+
+    _CODE: int = field(init=False, default=6)
+
+    move_instantaneous_rewards: MoveInstantaneousRewards
+    """The pot and the target of the transfer"""
 
 
 @dataclass(repr=False)
@@ -1038,6 +1229,8 @@ Certificate = Union[
     StakeDelegation,
     PoolRegistration,
     PoolRetirement,
+    GenesisKeyDelegation,
+    MoveInstantaneousRewardsCert,
     StakeRegistrationConway,
     StakeDeregistrationConway,
     VoteDelegation,

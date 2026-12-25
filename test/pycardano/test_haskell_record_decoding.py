@@ -80,8 +80,6 @@ def _text_rows():
             continue
         if any(name.endswith(" " + form) for form in TEXT_NOT_MATCHED):
             continue
-        if "genesis delegation" in name or " mir " in name:
-            continue  # not implemented (see PENDING_VERDICT)
         if name.startswith(("s6 script ref ", "s6 pool margin rational")):
             continue  # a nested decoder's text inside another; see test below
         if "(Int,(Credential " in _haskell_text(v):
