@@ -37,6 +37,15 @@ __all__ = [
     "decode_context",
     "check_arity",
     "check_tag",
+    "is_indefinite_array",
+    "SUM",
+    "RECORD",
+    "RECD",
+    "excess_terms",
+    "size_mismatch",
+    "recd",
+    "era_name",
+    "invalid_key",
     "check_bytes",
     "word",
     "word8",
@@ -194,6 +203,119 @@ def check_arity(name: str, values: Any, low: int, high: int = -1) -> None:
         expected = str(low) if low == high else f"{low} to {high}"
         raise DeserializeException(
             f"Size mismatch when decoding {name}: expected {expected} elements, got {n}"
+        )
+
+
+def is_indefinite_array(values: Any) -> bool:
+    """Whether a decoded CBOR array used the indefinite-length encoding."""
+    # Imported here: pycardano.serialization imports this module.
+    from pycardano.serialization import IndefiniteList
+
+    return isinstance(values, IndefiniteList)
+
+
+# --- Haskell's record decoders (cardano-ledger-binary ``Decoding/Decoder.hs`` and
+# ``Decoding/Coders.hs`` at cardano-ledger 8af7a3a9) ---------------------------------
+#
+# Every record and sum of the ledger is read by one of three decoders, and which one
+# decides whether an indefinite-length array is accepted:
+#
+# * ``decodeRecordSum name`` (``Decoder.hs:660-665``), used by ``Summands`` in Coders
+#   (``Coders.hs:479, 514``): the array header, the ``Word`` tag, the fields of that
+#   tag, then ``decodeListLikeT`` (``Decoder.hs:690-699``). A definite array must have
+#   exactly as many elements as the tag's fields ("Size mismatch when decoding Sum
+#   <name>"), an indefinite one must end with a break right after them ("Excess terms
+#   in array"). Both encodings are accepted.
+# * ``decodeRecordNamed name`` (``Decoder.hs:644-658``) with a real field decoder:
+#   the same, with "Record <name>" and the two sizes the other way round.
+# * ``decode (RecD ..)`` (``Coders.hs:482``): ``decodeRecordNamed "RecD"`` runs with
+#   ``pure`` as its decoder, so the size is checked *before* any field, and for an
+#   indefinite array the break is required where the first field is: an indefinite
+#   array is always refused. Below protocol version 12 this is how ``Anchor``,
+#   ``GovActionId``, ``VotingProcedure``, ``ProposalProcedure``, ``Constitution``,
+#   ``ExUnits``, ``Prices``, the Mary ``Value`` and the Shelley-MA auxiliary data
+#   decode.
+#
+# The texts below are ``Show`` of cardano-ledger-binary's ``DecoderError``
+# (``DecoderErrorSizeMismatch``, ``DecoderErrorCustom``), recorded from the Haskell
+# ledger in test/resources/haskell/ledger_oracle/conway_tx_decode.json (stage 6).
+
+SUM = "Sum"
+RECORD = "Record"
+RECD = "RecD"
+
+
+def excess_terms(name: str) -> DeserializeException:
+    """``DecoderErrorCustom name "Excess terms in array"``."""
+    return DeserializeException(
+        f"An error occured while decoding {name}.\nError: Excess terms in array"
+    )
+
+
+def size_mismatch(kind: str, name: str, values: Any, size: int) -> None:
+    """Refuse ``values`` unless it holds exactly ``size`` elements, as
+    ``decodeListLikeT`` does after the fields of ``decodeRecordSum`` (``kind`` SUM) or
+    ``decodeRecordNamed`` (``kind`` RECORD).
+
+    An indefinite array with too many elements fails with "Excess terms in array". A
+    definite one fails with Haskell's size mismatch. Haskell reads the fields of an
+    array that is too short from whatever follows it, so its text for that case
+    depends on the surrounding bytes; the size mismatch is reported instead.
+    """
+    n = len(values)
+    if n == size:
+        return
+    if n > size and is_indefinite_array(values):
+        raise excess_terms(name)
+    expected, found = (size, n) if kind == SUM else (n, size)
+    raise DeserializeException(
+        f"Size mismatch when decoding {kind} {name}.\n"
+        f"Expected {expected}, but found {found}."
+    )
+
+
+# The era of each major protocol version, as Haskell's ``Show`` of an era type names
+# it (``eraProtVerLow`` to ``eraProtVerHigh`` of each era).
+_ERA_NAMES = {
+    2: "ShelleyEra",
+    3: "AllegraEra",
+    4: "MaryEra",
+    5: "AlonzoEra",
+    6: "AlonzoEra",
+    7: "BabbageEra",
+    8: "BabbageEra",
+    9: "ConwayEra",
+    10: "ConwayEra",
+    11: "ConwayEra",
+}
+
+
+def era_name() -> str:
+    """The Haskell name of the era the current decode is in."""
+    version = decoding_protocol_version()
+    return _ERA_NAMES.get(version, "DijkstraEra" if version > 11 else "ShelleyEra")
+
+
+def invalid_key(type_name: str, key: Any) -> DeserializeException:
+    """``invalidKey`` (cardano-ledger-binary ``Decoding/Decoder.hs``): the text cborg
+    reports for an unknown tag of a ``decodeRecordSum`` or ``Summands`` decoder,
+    ``type_name`` being Haskell's ``Show`` of the decoded type."""
+    return DeserializeException(
+        f"An error occured while decoding (Int,{type_name}) not a valid key:."
+        f"\nError: {key}"
+    )
+
+
+def recd(values: Any, size: int) -> None:
+    """``decode (RecD ..)`` of a record of ``size`` fields, checked before the fields
+    as Haskell checks it: an indefinite array is refused, a definite one must have
+    exactly ``size`` elements (``Coders.hs:482``, ``Decoder.hs:644-658, 690-699``)."""
+    if is_indefinite_array(values):
+        raise excess_terms("RecD")
+    if len(values) != size:
+        raise DeserializeException(
+            "Size mismatch when decoding Record RecD.\n"
+            f"Expected {len(values)}, but found {size}."
         )
 
 

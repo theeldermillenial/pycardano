@@ -9,12 +9,18 @@ from pprintpp import pformat
 
 from pycardano._immutable import ImmutableValue, _set
 from pycardano._strict import (
+    RECD,
+    RECORD,
+    SUM,
     check_arity,
     check_tag,
     decoding_cbor,
     int64,
+    invalid_key,
     non_negative_interval,
+    recd,
     reward_account,
+    size_mismatch,
     unit_interval,
     word8,
     word16,
@@ -148,11 +154,16 @@ class GovActionId(ImmutableValue, ArrayCBORSerializable):
         return (self.__class__, (self.transaction_id, self.gov_action_index))
 
     @classmethod
-    @limit_primitive_type(list, tuple)
+    @limit_primitive_type(list, tuple, IndefiniteList)
     def from_primitive(
-        cls: Type[GovActionId], values: Union[list, tuple]
+        cls: Type[GovActionId], values: Union[list, tuple, IndefiniteList]
     ) -> GovActionId:
-        check_arity("GovActionId", values, 2)
+        if decoding_cbor():
+            # Below protocol version 12: ``decode (RecD GovActionId <! From <! From)``
+            # (``Governance/Procedures.hs:181-189``), a definite array of exactly two.
+            recd(values, 2)
+        else:
+            check_arity("GovActionId", values, 2)
         obj = object.__new__(cls)
         _set(obj, "_txid", _hash_bytes_from_primitive(TransactionId, values[0]))
         # GovActionIx is a Word16 ("expected word16").
@@ -297,6 +308,10 @@ def _ratio(check: Callable[[Any, str], Any], what: str) -> Callable[[Any], Any]:
 class ExUnitPrices(ArrayCBORSerializable):
     """Represents execution unit prices for memory and CPU steps."""
 
+    # Below protocol version 12: ``decode (RecD Prices <! From <! From)``
+    # (cardano-ledger-core ``Plutus/ExUnits.hs:235-243``).
+    _HASKELL_DECODER = (RECD, "")
+
     # ``Prices`` (cardano-ledger-core ``Plutus/ExUnits.hs:235-243``): two
     # ``NonNegativeInterval``s.
     mem_price: Fraction = field(
@@ -313,6 +328,10 @@ class ExUnitPrices(ArrayCBORSerializable):
 @dataclass(repr=False)
 class DRepVotingThresholds(ArrayCBORSerializable):
     """Represents DRep voting thresholds as an array of unit intervals."""
+
+    # ``decodeRecordNamed "DRepVotingThresholds" (const 10)`` (cardano-ledger-conway
+    # ``PParams.hs:520-533``).
+    _HASKELL_DECODER = (RECORD, "DRepVotingThresholds")
 
     motion_no_confidence: Fraction = field(
         metadata={"object_hook": _ratio(unit_interval, "motion_no_confidence")}
@@ -369,6 +388,10 @@ class DRepVotingThresholds(ArrayCBORSerializable):
 class PoolVotingThresholds(ArrayCBORSerializable):
     """Represents pool voting thresholds as an array of unit intervals."""
 
+    # ``decodeRecordNamed "PoolVotingThresholds" (const 5)`` (cardano-ledger-conway
+    # ``PParams.hs:367-375``).
+    _HASKELL_DECODER = (RECORD, "PoolVotingThresholds")
+
     motion_no_confidence: Fraction = field(
         metadata={"object_hook": _ratio(unit_interval, "motion_no_confidence")}
     )
@@ -404,14 +427,19 @@ def _decode_cost_models(value: Any) -> Any:
     a map from a ``Word8`` language to a list of ``Int64``; unknown languages and any
     number of parameters are kept (the rules check them later). It is a ``Map``
     (``decodeMap``), so a repeated language is refused from version 9."""
+    items: Any
     if type(value) is DuplicateKeyMap:
+        # Every pair decodes; ``Map.fromList`` keeps the last entry of a language.
+        items = value.pairs
         value = resolve_duplicate_keys(value, "CostModels")
-    if not isinstance(value, (dict, FrozenDict)):
+    elif isinstance(value, (dict, FrozenDict)):
+        items = value.items()
+    else:
         raise DeserializeException(
             f"CostModels: expected a map, got {type(value).__name__}"
         )
     out: Dict[int, List[int]] = {}
-    for language, params in value.items():
+    for language, params in items:
         word8(language, "CostModels language")
         if not isinstance(params, (list, tuple, IndefiniteList)):
             raise DeserializeException(
@@ -589,6 +617,8 @@ class ProtocolParamUpdate(MapCBORSerializable):
 class ParameterChangeAction(CodedSerializable):
     """Represents a governance action to change protocol parameters."""
 
+    _HASKELL_SUM = "GovAction"
+
     _CODE: int = field(init=False, default=0)
     gov_action_id: Optional[GovActionId]
     """Optional reference to a previous governance action"""
@@ -616,6 +646,10 @@ class ProtocolVersion(ArrayCBORSerializable):
 
     It compares equal to the tuple ``(major, minor)`` and unpacks like one.
     """
+
+    # ``deriving DecCBOR via CBORGroup ProtVer``: ``decodeRecordNamed "CBORGroup"``
+    # (cardano-ledger-binary ``Group.hs:27-35``).
+    _HASKELL_DECODER = (RECORD, "CBORGroup")
 
     major: int = field(metadata={"object_hook": word_hook(word32, "ProtVer major")})
     minor: int = field(metadata={"object_hook": word_hook(word32, "ProtVer minor")})
@@ -668,6 +702,8 @@ def _decode_hard_fork_version(value: Any) -> ProtocolVersion:
 class HardForkInitiationAction(CodedSerializable):
     """Represents a governance action to initiate a hard fork."""
 
+    _HASKELL_SUM = "GovAction"
+
     _CODE: int = field(init=False, default=1)
     gov_action_id: Optional[GovActionId]
     """Optional reference to a previous governance action"""
@@ -709,6 +745,8 @@ def _decode_treasury_withdrawals(value: Any) -> TreasuryWithdrawal:
 class TreasuryWithdrawalsAction(CodedSerializable):
     """Represents a governance action to withdraw funds from the treasury."""
 
+    _HASKELL_SUM = "GovAction"
+
     _CODE: int = field(init=False, default=2)
     withdrawals: TreasuryWithdrawal = field(
         metadata={"object_hook": _decode_treasury_withdrawals}
@@ -722,6 +760,8 @@ class TreasuryWithdrawalsAction(CodedSerializable):
 @dataclass(repr=False)
 class NoConfidence(CodedSerializable):
     """Represents a governance action expressing no confidence."""
+
+    _HASKELL_SUM = "GovAction"
 
     _CODE: int = field(init=False, default=3)
     gov_action_id: Optional[GovActionId]
@@ -756,6 +796,8 @@ class UpdateCommittee(CodedSerializable):
     ``UnitInterval``.
     """
 
+    _HASKELL_SUM = "GovAction"
+
     _CODE: int = field(init=False, default=4)
     gov_action_id: Optional[GovActionId]
     """Optional reference to a previous governance action"""
@@ -789,6 +831,10 @@ class Constitution(ArrayCBORSerializable):
     It compares equal to the tuple ``(anchor, script_hash)`` and unpacks like one.
     """
 
+    # Below protocol version 12: ``decode (RecD Constitution ..)``
+    # (``Governance/Procedures.hs:1044-1056``), a definite array of exactly two.
+    _HASKELL_DECODER = (RECD, "")
+
     anchor: Anchor
     """The constitution's anchor"""
 
@@ -819,6 +865,8 @@ class Constitution(ArrayCBORSerializable):
 class NewConstitution(CodedSerializable):
     """Represents a governance action to establish a new constitution."""
 
+    _HASKELL_SUM = "GovAction"
+
     _CODE: int = field(init=False, default=5)
     gov_action_id: Optional[GovActionId]
     """Optional reference to a previous governance action"""
@@ -837,6 +885,8 @@ class NewConstitution(CodedSerializable):
 class InfoAction(CodedSerializable):
     """Represents an informational governance action with no direct effect."""
 
+    _HASKELL_SUM = "GovAction"
+
     _CODE: int = field(init=False, default=6)
 
 
@@ -854,11 +904,16 @@ class VotingProcedure(ArrayCBORSerializable):
     """Optional metadata associated with this vote"""
 
     @classmethod
-    @limit_primitive_type(list)
+    @limit_primitive_type(list, tuple, IndefiniteList)
     def from_primitive(
-        cls: Type[VotingProcedure], values: Union[list, tuple]
+        cls: Type[VotingProcedure], values: Union[list, tuple, IndefiniteList]
     ) -> VotingProcedure:
-        check_arity("VotingProcedure", values, 2)
+        if decoding_cbor():
+            # Below protocol version 12: ``decode (RecD VotingProcedure ..)``
+            # (``Governance/Procedures.hs:495-506``), a definite array of exactly two.
+            recd(values, 2)
+        else:
+            check_arity("VotingProcedure", values, 2)
         return cls(
             vote=Vote(check_tag("Vote", values[0])),
             anchor=Anchor.from_primitive(values[1]) if values[1] is not None else None,
@@ -975,19 +1030,30 @@ class Voter(ImmutableValue, ArrayCBORSerializable):
         return self._CODE, self._raw
 
     @classmethod
-    @limit_primitive_type(list, tuple)
-    def from_primitive(cls: Type[Voter], values: Union[list, tuple]) -> Voter:
+    @limit_primitive_type(list, tuple, IndefiniteList)
+    def from_primitive(
+        cls: Type[Voter], values: Union[list, tuple, IndefiniteList]
+    ) -> Voter:
+        # ``decodeRecordSum "Voter"`` (``Governance/Procedures.hs:384-392``): a
+        # definite or an indefinite array; the tag, the hash, then the size.
         if not values:
             raise DeserializeException("Size mismatch when decoding Voter: empty array")
         code = check_tag("Voter", values[0])
+        if code == 5 and decoding_cbor():
+            raise DeserializeException(
+                "Script objects are not allowed for StakePool votes"
+            )
         if not 0 <= code <= 4:
+            if decoding_cbor():
+                raise invalid_key("Voter", code)
             raise DeserializeException(f"Invalid Voter type {code}")
-        check_arity("Voter", values, 2)
+        if len(values) < 2:
+            size_mismatch(SUM, "Voter", values, 2)
+        raw = _hash_bytes_from_primitive(_VOTER_HASH_TYPES[code], values[1])
+        size_mismatch(SUM, "Voter", values, 2)
         obj = object.__new__(cls)
         _set(obj, "_CODE", code)
-        _set(
-            obj, "_raw", _hash_bytes_from_primitive(_VOTER_HASH_TYPES[code], values[1])
-        )
+        _set(obj, "_raw", raw)
         return obj
 
     def __eq__(self, other):
@@ -1070,7 +1136,7 @@ def _decode_gov_action(value: Any) -> Any:
         raise DeserializeException(f"GovAction: expected a tagged array, got {value!r}")
     action = _GOV_ACTIONS.get(check_tag("GovAction", value[0]))
     if action is None:
-        raise DeserializeException(f"GovAction: invalid tag {value[0]}")
+        raise invalid_key("(GovAction ConwayEra)", value[0])
     return action.from_primitive(value)
 
 
@@ -1088,6 +1154,10 @@ def _decode_proposal_reward_account(value: Any) -> bytes:
 @dataclass(repr=False)
 class ProposalProcedure(ArrayCBORSerializable):
     """Represents a proposal procedure for governance actions."""
+
+    # Below protocol version 12: ``decode (RecD ProposalProcedure ..)``
+    # (``Governance/Procedures.hs:567-582``), a definite array of exactly four.
+    _HASKELL_DECODER = (RECD, "")
 
     deposit: int = field(metadata={"object_hook": word_hook(word64, "Deposit")})
     """The deposit required to submit a proposal"""

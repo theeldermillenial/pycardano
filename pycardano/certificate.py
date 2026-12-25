@@ -8,9 +8,15 @@ from pprintpp import pformat
 
 from pycardano._immutable import ImmutableValue, _set
 from pycardano._strict import (
+    SUM,
     check_arity,
     check_tag,
     decoding_cbor,
+    decoding_protocol_version,
+    era_name,
+    invalid_key,
+    recd,
+    size_mismatch,
     url,
     word64,
     word_hook,
@@ -111,10 +117,14 @@ class Anchor(ImmutableValue, ArrayCBORSerializable):
     def from_primitive(
         cls: Type[Anchor], values: Union[list, tuple, IndefiniteList]
     ) -> Anchor:
-        # The lenient Python path would keep extra elements as ``unknown_fieldN``
-        # attributes, which an immutable, slotted class cannot hold. Refuse them as
-        # Haskell's ``decodeRecordNamed "Anchor"`` does, with the decode error.
-        if len(values) > 2:
+        if decoding_cbor():
+            # Below protocol version 12 ``Anchor`` is ``decode (RecD Anchor <! From
+            # <! From)`` (cardano-ledger-core ``BaseTypes.hs:1003-1012``): a definite
+            # array of exactly two, checked before the fields.
+            recd(values, 2)
+        elif len(values) > 2:
+            # The lenient Python path would keep extra elements as ``unknown_fieldN``
+            # attributes, which an immutable, slotted class cannot hold.
             check_arity("Anchor", values, 2)
         # An explicit base call: ``@dataclass(slots=True)`` rebuilds the class, so a
         # zero-argument ``super()`` here would name the class it replaced.
@@ -151,14 +161,21 @@ def _credential_parts(credential: Any) -> Tuple[int, bytes]:
 
 
 def _decode_credential_parts(name: str, values: Any) -> Tuple[int, bytes]:
-    # ``decodeRecordSum "Credential"``: [0, keyhash] or [1, scripthash], exactly.
-    check_arity(name, values, 2)
+    # ``Summands "Credential"`` (cardano-ledger-core ``Credential.hs:327-344``), that
+    # is ``decodeRecordSum``: [0, keyhash] or [1, scripthash], a definite or an
+    # indefinite array; the tag, then the hash, then the size.
+    if not values:
+        size_mismatch(SUM, name, values, 2)
     code = check_tag(name, values[0])
-    if code == _KEY_HASH_CODE:
-        return code, _hash_bytes_from_primitive(VerificationKeyHash, values[1])
-    elif code == _SCRIPT_HASH_CODE:
-        return code, _hash_bytes_from_primitive(ScriptHash, values[1])
-    raise DeserializeException(f"Invalid StakeCredential type {values[0]}")
+    if code != _KEY_HASH_CODE and code != _SCRIPT_HASH_CODE:
+        raise DeserializeException(f"Invalid StakeCredential type {values[0]}")
+    if len(values) < 2:
+        size_mismatch(SUM, name, values, 2)
+    raw = _hash_bytes_from_primitive(
+        VerificationKeyHash if code == _KEY_HASH_CODE else ScriptHash, values[1]
+    )
+    size_mismatch(SUM, name, values, 2)
+    return code, raw
 
 
 class StakeCredential(ImmutableValue, ArrayCBORSerializable):
@@ -215,8 +232,8 @@ class StakeCredential(ImmutableValue, ArrayCBORSerializable):
         return (self.__class__, (self.credential,))
 
     @classmethod
-    @limit_primitive_type(list, tuple)
-    def from_primitive(cls: Type[_C], values: Union[list, tuple]) -> _C:
+    @limit_primitive_type(list, tuple, IndefiniteList)
+    def from_primitive(cls: Type[_C], values: Union[list, tuple, IndefiniteList]) -> _C:
         if len(values) == 2:
             # The common case, decoded bytes of the right size, without the checks'
             # function calls. Anything else takes the checked path below.
@@ -616,34 +633,35 @@ class DRep(ImmutableValue, ArrayCBORSerializable):
         return b""
 
     @classmethod
-    @limit_primitive_type(list)
-    def from_primitive(cls: Type[DRep], values: Union[list, tuple]) -> DRep:
+    @limit_primitive_type(list, tuple, IndefiniteList)
+    def from_primitive(
+        cls: Type[DRep], values: Union[list, tuple, IndefiniteList]
+    ) -> DRep:
         if not values:
             raise DeserializeException("Size mismatch when decoding DRep: empty array")
         try:
             kind = DRepKind(check_tag("DRep", values[0]))
         except ValueError as e:
+            if decoding_cbor():
+                raise invalid_key("DRep", values[0]) from e
             raise DeserializeException(f"Invalid DRep type {values[0]}") from e
 
-        # ``decodeRecordSum "DRep"``: [0, keyhash], [1, scripthash], [2], [3].
-        if kind == DRepKind.VERIFICATION_KEY_HASH:
-            check_arity("DRep", values, 2)
-            return cls._from_raw(
-                kind, _hash_bytes_from_primitive(VerificationKeyHash, values[1])
+        # ``Summands "DRep"`` (cardano-ledger-core ``DRep.hs:90-110``), that is
+        # ``decodeRecordSum``: [0, keyhash], [1, scripthash], [2], [3], each a
+        # definite or an indefinite array; the tag, the hash, then the size.
+        if kind == DRepKind.VERIFICATION_KEY_HASH or kind == DRepKind.SCRIPT_HASH:
+            if len(values) < 2:
+                size_mismatch(SUM, "DRep", values, 2)
+            hash_type = (
+                VerificationKeyHash
+                if kind == DRepKind.VERIFICATION_KEY_HASH
+                else ScriptHash
             )
-        elif kind == DRepKind.SCRIPT_HASH:
-            check_arity("DRep", values, 2)
-            return cls._from_raw(
-                kind, _hash_bytes_from_primitive(ScriptHash, values[1])
-            )
-        elif kind == DRepKind.ALWAYS_ABSTAIN:
-            check_arity("DRep", values, 1)
-            return cls._from_raw(kind, None)
-        elif kind == DRepKind.ALWAYS_NO_CONFIDENCE:
-            check_arity("DRep", values, 1)
-            return cls._from_raw(kind, None)
-        else:
-            raise DeserializeException(f"Invalid DRep type {values[0]}")
+            raw = _hash_bytes_from_primitive(hash_type, values[1])
+            size_mismatch(SUM, "DRep", values, 2)
+            return cls._from_raw(kind, raw)
+        size_mismatch(SUM, "DRep", values, 1)
+        return cls._from_raw(kind, None)
 
     def to_shallow_primitive(self):
         if self._raw is not None:
@@ -710,8 +728,58 @@ class DRep(ImmutableValue, ArrayCBORSerializable):
             )
 
 
+# Certificate tags Conway introduced (``conwayTxCertDelegDecoder``, cardano-ledger-conway
+# ``TxCert.hs:729-765``).
+_FIRST_CONWAY_CERTIFICATE_CODE = 7
+
+
+class _TxCert(CodedSerializable):
+    """A certificate: one alternative of Haskell's ``TxCert`` sum.
+
+    ``ShelleyTxCert`` (cardano-ledger-shelley ``TxCert.hs:522-567``, Shelley to
+    Babbage) and ``ConwayTxCert`` (cardano-ledger-conway ``TxCert.hs:712-765``, from
+    protocol version 9) are both ``decodeRecordSum``: a definite or an indefinite
+    array, the ``Word`` tag, the tag's fields, then the size. Before version 9 the
+    Conway tags (7 to 18) are unknown keys.
+    """
+
+    @classmethod
+    def _haskell_sum_name(cls) -> str:
+        if decoding_protocol_version() >= 9:
+            return "ConwayTxCert"
+        return "ShelleyTxCert"
+
+    @classmethod
+    def _haskell_unknown_key(cls, code: int) -> DeserializeException:
+        """The error of a tag no certificate has (or, before version 9, a Conway
+        tag): ``invalidKey``, or Conway's ``fail`` for the retired tags 5 and 6
+        (cardano-ledger-conway ``TxCert.hs:720-727``)."""
+        if decoding_protocol_version() >= 9:
+            if code == 5:
+                return DeserializeException(
+                    "Genesis delegation certificates are no longer supported"
+                )
+            if code == 6:
+                return DeserializeException("MIR certificates are no longer supported")
+            return invalid_key(f"(ConwayTxCert {era_name()})", code)
+        return invalid_key(f"(ShelleyTxCert {era_name()})", code)
+
+    @classmethod
+    def from_primitive(cls, values):
+        if (
+            cls._CODE >= _FIRST_CONWAY_CERTIFICATE_CODE
+            and decoding_cbor()
+            and decoding_protocol_version() < 9
+            and isinstance(values, (list, tuple, IndefiniteList))
+            and values
+            and values[0] == cls._CODE
+        ):
+            raise cls._haskell_unknown_key(cls._CODE)
+        return super().from_primitive(values)
+
+
 @dataclass(repr=False)
-class StakeRegistration(CodedSerializable):
+class StakeRegistration(_TxCert):
     """Certificate for registering a stake credential."""
 
     _CODE: int = field(init=False, default=0)
@@ -720,7 +788,7 @@ class StakeRegistration(CodedSerializable):
 
 
 @dataclass(repr=False)
-class StakeDeregistration(CodedSerializable):
+class StakeDeregistration(_TxCert):
     """Certificate for deregistering a stake credential."""
 
     _CODE: int = field(init=False, default=1)
@@ -729,7 +797,7 @@ class StakeDeregistration(CodedSerializable):
 
 
 @dataclass(repr=False)
-class StakeDelegation(CodedSerializable):
+class StakeDelegation(_TxCert):
     """Certificate for delegating stake to a stake pool."""
 
     _CODE: int = field(init=False, default=2)
@@ -741,7 +809,7 @@ class StakeDelegation(CodedSerializable):
 
 
 @dataclass(repr=False)
-class PoolRegistration(CodedSerializable):
+class PoolRegistration(_TxCert):
     """Certificate for registering a stake pool."""
 
     _CODE: int = field(init=False, default=3)
@@ -755,35 +823,43 @@ class PoolRegistration(CodedSerializable):
         return super().to_primitive()
 
     @classmethod
-    @limit_primitive_type(list, tuple)
+    @limit_primitive_type(list, tuple, IndefiniteList)
     def from_primitive(
-        cls: Type[PoolRegistration], values: Union[list, tuple]
+        cls: Type[PoolRegistration], values: Union[list, tuple, IndefiniteList]
     ) -> PoolRegistration:
-        if values and check_tag("PoolRegistration", values[0]) == 3:
-            if isinstance(values[1], list):
-                # A nested ``[3, [params]]`` is a pycardano convenience; Haskell's
-                # pool certificate is flat (``decodePoolCert``), so CBOR refuses it.
-                if decoding_cbor():
-                    raise DeserializeException(
-                        "PoolRegistration: the pool parameters must be inlined"
-                    )
-                check_arity("PoolRegistration", values, 2)
-                return cls(
-                    pool_params=PoolParams.from_primitive(values[1]),
+        if not values or check_tag("PoolRegistration", values[0]) != 3:
+            raise DeserializeException(
+                f"Invalid PoolRegistration type {values[0] if values else None}"
+            )
+        if len(values) > 1 and isinstance(values[1], list):
+            # A nested ``[3, [params]]`` is a pycardano convenience; Haskell's
+            # pool certificate is flat (``decodePoolCert``), so CBOR refuses it.
+            if decoding_cbor():
+                raise DeserializeException(
+                    "PoolRegistration: the pool parameters must be inlined"
                 )
-            else:
-                # [3, operator, vrf, pledge, cost, margin, reward account, owners,
-                # relays, metadata]: the pool parameters are inlined, exactly nine.
-                check_arity("PoolRegistration", values, 10)
-                return cls(
-                    pool_params=PoolParams.from_primitive(values[1:]),
-                )
-        else:
-            raise DeserializeException(f"Invalid PoolRegistration type {values[0]}")
+            check_arity("PoolRegistration", values, 2)
+            return cls(
+                pool_params=PoolParams.from_primitive(values[1]),
+            )
+        # [3, operator, vrf, pledge, cost, margin, reward account, owners, relays,
+        # metadata]: the pool parameters are inlined, exactly nine.
+        if not decoding_cbor():
+            check_arity("PoolRegistration", values, 10)
+            return cls(pool_params=PoolParams.from_primitive(values[1:]))
+        # ``poolTxCertDecoder`` 3 (cardano-ledger-shelley ``TxCert.hs:557-561``):
+        # ``decodeStakePoolParamsFlat`` inside the certificate's ``decodeRecordSum``,
+        # so the size, 1 + 9, is checked after the parameters.
+        name = cls._haskell_sum_name()
+        if len(values) < 10:
+            size_mismatch(SUM, name, values, 10)
+        obj = cls(pool_params=PoolParams.from_primitive(list(values[1:10])))
+        size_mismatch(SUM, name, values, 10)
+        return obj
 
 
 @dataclass(repr=False)
-class PoolRetirement(CodedSerializable):
+class PoolRetirement(_TxCert):
     """Certificate for retiring a stake pool."""
 
     _CODE: int = field(init=False, default=4)
@@ -795,7 +871,7 @@ class PoolRetirement(CodedSerializable):
 
 
 @dataclass(repr=False)
-class StakeRegistrationConway(CodedSerializable):
+class StakeRegistrationConway(_TxCert):
     """Certificate for registering a stake credential in the Conway era."""
 
     _CODE: int = field(init=False, default=7)
@@ -807,7 +883,7 @@ class StakeRegistrationConway(CodedSerializable):
 
 
 @dataclass(repr=False)
-class StakeDeregistrationConway(CodedSerializable):
+class StakeDeregistrationConway(_TxCert):
     """Certificate for deregistering a stake credential in the Conway era."""
 
     _CODE: int = field(init=False, default=8)
@@ -819,7 +895,7 @@ class StakeDeregistrationConway(CodedSerializable):
 
 
 @dataclass(repr=False)
-class VoteDelegation(CodedSerializable):
+class VoteDelegation(_TxCert):
     """Certificate for delegating voting power to a DRep."""
 
     _CODE: int = field(init=False, default=9)
@@ -831,7 +907,7 @@ class VoteDelegation(CodedSerializable):
 
 
 @dataclass(repr=False)
-class StakeAndVoteDelegation(CodedSerializable):
+class StakeAndVoteDelegation(_TxCert):
     """Certificate for delegating both stake and voting power."""
 
     _CODE: int = field(init=False, default=10)
@@ -846,7 +922,7 @@ class StakeAndVoteDelegation(CodedSerializable):
 
 
 @dataclass(repr=False)
-class StakeRegistrationAndDelegation(CodedSerializable):
+class StakeRegistrationAndDelegation(_TxCert):
     """Certificate for registering stake and delegating to a pool."""
 
     _CODE: int = field(init=False, default=11)
@@ -861,7 +937,7 @@ class StakeRegistrationAndDelegation(CodedSerializable):
 
 
 @dataclass(repr=False)
-class StakeRegistrationAndVoteDelegation(CodedSerializable):
+class StakeRegistrationAndVoteDelegation(_TxCert):
     """Certificate for registering stake and delegating voting power."""
 
     _CODE: int = field(init=False, default=12)
@@ -876,7 +952,7 @@ class StakeRegistrationAndVoteDelegation(CodedSerializable):
 
 
 @dataclass(repr=False)
-class StakeRegistrationAndDelegationAndVoteDelegation(CodedSerializable):
+class StakeRegistrationAndDelegationAndVoteDelegation(_TxCert):
     """Certificate for registering stake and delegating both stake and voting power."""
 
     _CODE: int = field(init=False, default=13)
@@ -894,7 +970,7 @@ class StakeRegistrationAndDelegationAndVoteDelegation(CodedSerializable):
 
 
 @dataclass(repr=False)
-class AuthCommitteeHotCertificate(CodedSerializable):
+class AuthCommitteeHotCertificate(_TxCert):
     """Certificate for authorizing a committee hot key."""
 
     _CODE: int = field(init=False, default=14)
@@ -906,7 +982,7 @@ class AuthCommitteeHotCertificate(CodedSerializable):
 
 
 @dataclass(repr=False)
-class ResignCommitteeColdCertificate(CodedSerializable):
+class ResignCommitteeColdCertificate(_TxCert):
     """Certificate for resigning from the constitutional committee."""
 
     _CODE: int = field(init=False, default=15)
@@ -918,7 +994,7 @@ class ResignCommitteeColdCertificate(CodedSerializable):
 
 
 @dataclass(repr=False)
-class RegDRepCert(CodedSerializable):
+class RegDRepCert(_TxCert):
     """Certificate for registering as a delegate representative (DRep)."""
 
     _CODE: int = field(init=False, default=16)
@@ -933,7 +1009,7 @@ class RegDRepCert(CodedSerializable):
 
 
 @dataclass(repr=False)
-class UnregDRepCertificate(CodedSerializable):
+class UnregDRepCertificate(_TxCert):
     """Certificate for unregistering as a delegate representative (DRep)."""
 
     _CODE: int = field(init=False, default=17)
@@ -945,7 +1021,7 @@ class UnregDRepCertificate(CodedSerializable):
 
 
 @dataclass(repr=False)
-class UpdateDRepCertificate(CodedSerializable):
+class UpdateDRepCertificate(_TxCert):
     """Certificate for updating delegate representative (DRep) metadata."""
 
     _CODE: int = field(init=False, default=18)

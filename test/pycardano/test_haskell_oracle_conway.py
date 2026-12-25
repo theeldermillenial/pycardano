@@ -49,7 +49,17 @@ VECTORS = json.loads(VECTORS_FILE.read_text())["vectors"]
 # version 9; 3 the transaction array; 4 the redeemer index and tag; 5 the update
 # field in Conway; 6 Plutus data bounds; 7 metadata bounds) is resolved; none is
 # pending. A pending row maps its name to the fix it waits for.
-PENDING_VERDICT: dict = {}
+#
+# Stage 6: pycardano has no genesis delegation (tag 5) or MIR (tag 6) certificate,
+# which Haskell decodes before version 9 (cardano-ledger-shelley ``TxCert.hs``).
+_NO_PRE_CONWAY_CERTIFICATE = (
+    "genesis delegation and MIR certificates are not implemented (pre-Conway only)"
+)
+PENDING_VERDICT: dict = {
+    f"s6 {name} at babbage {form}": _NO_PRE_CONWAY_CERTIFICATE
+    for name in ("genesis delegation", "mir to the other pot", "mir to accounts")
+    for form in ("def", "indef")
+}
 PENDING_TXID: dict = {}
 PENDING_REENCODE: dict = {}
 

@@ -10,13 +10,17 @@ from fractions import Fraction
 from typing import Any, List, Optional, Type, Union
 
 from pycardano._strict import (
+    RECORD,
+    SUM,
     check_arity,
     check_bytes,
     check_tag,
     decoding_cbor,
     dns_name,
+    invalid_key,
     optional_word_hook,
     reward_account,
+    size_mismatch,
     unit_interval,
     url,
     word16,
@@ -90,6 +94,16 @@ class PoolId(CBORSerializable):
 
 # Port is a Word16 (cardano-ledger-core StakePool.hs; "expected word16").
 _PORT = optional_word_hook(word16, "Port")
+
+
+def _relay_size(values: Any, size: int, before: bool = False) -> None:
+    """``decodeRecordSum "StakePoolRelay"`` (cardano-ledger-core
+    ``StakePool.hs:443-458``): a definite or an indefinite array; the tag, its fields,
+    then the size. ``before`` refuses an array too short to hold the fields."""
+    if not decoding_cbor():
+        check_arity("StakePoolRelay", values, size)
+    elif not before or len(values) < size:
+        size_mismatch(SUM, "StakePoolRelay", values, size)
 
 
 @dataclass(repr=False)
@@ -189,21 +203,23 @@ class SingleHostAddr(ArrayCBORSerializable):
         ]
 
     @classmethod
-    @limit_primitive_type(list, tuple)
+    @limit_primitive_type(list, tuple, IndefiniteList)
     def from_primitive(
-        cls: Type[SingleHostAddr], values: Union[list, tuple]
+        cls: Type[SingleHostAddr], values: Union[list, tuple, IndefiniteList]
     ) -> SingleHostAddr:
         if values and check_tag("SingleHostAddr", values[0]) == 0:
-            check_arity("SingleHostAddr", values, 4)
+            _relay_size(values, 4, before=True)
             # ``decodeIPv4``/``decodeIPv6``: exactly 4 and 16 bytes when present.
             for name, ip, size in (("ipv4", values[2], 4), ("ipv6", values[3], 16)):
                 if ip is not None:
                     check_bytes(f"SingleHostAddr {name}", ip, size)
-            return cls(
+            relay = cls(
                 port=_PORT(values[1]),
                 ipv4=values[2],
                 ipv6=values[3],
             )
+            _relay_size(values, 4)
+            return relay
         else:
             raise DeserializeException(f"Invalid SingleHostAddr type {values[0]}")
 
@@ -219,18 +235,20 @@ class SingleHostName(ArrayCBORSerializable):
         self._CODE = 1
 
     @classmethod
-    @limit_primitive_type(list, tuple)
+    @limit_primitive_type(list, tuple, IndefiniteList)
     def from_primitive(
-        cls: Type[SingleHostName], values: Union[list, tuple]
+        cls: Type[SingleHostName], values: Union[list, tuple, IndefiniteList]
     ) -> SingleHostName:
         if values and check_tag("SingleHostName", values[0]) == 1:
-            check_arity("SingleHostName", values, 3)
-            return cls(
+            _relay_size(values, 3, before=True)
+            relay = cls(
                 port=_PORT(values[1]),
                 # ``DnsName``: text of at most 128 bytes (64 before version 9), never
                 # null (cardano-ledger-core ``StakePool.hs:435-449``).
                 dns_name=dns_name(values[2]),
             )
+            _relay_size(values, 3)
+            return relay
         else:
             raise DeserializeException(f"Invalid SingleHostName type {values[0]}")
 
@@ -245,18 +263,29 @@ class MultiHostName(ArrayCBORSerializable):
         self._CODE = 2
 
     @classmethod
-    @limit_primitive_type(list, tuple)
+    @limit_primitive_type(list, tuple, IndefiniteList)
     def from_primitive(
-        cls: Type[MultiHostName], values: Union[list, tuple]
+        cls: Type[MultiHostName], values: Union[list, tuple, IndefiniteList]
     ) -> MultiHostName:
         if values and check_tag("MultiHostName", values[0]) == 2:
-            check_arity("MultiHostName", values, 2)
-            return cls(
+            _relay_size(values, 2, before=True)
+            relay = cls(
                 dns_name=dns_name(values[1]),
             )
+            _relay_size(values, 2)
+            return relay
         else:
             raise DeserializeException(f"Invalid MultiHostName type {values[0]}")
 
+
+def _relay_unknown_key(cls, code: int) -> DeserializeException:
+    # ``decodeRecordSum "StakePoolRelay"`` (cardano-ledger-core ``PoolParams.hs``):
+    # a tag no relay has is ``invalidKey``.
+    return invalid_key("StakePoolRelay", code)
+
+
+for _relay in (SingleHostAddr, SingleHostName, MultiHostName):
+    setattr(_relay, "_haskell_unknown_key", classmethod(_relay_unknown_key))
 
 Relay = Union[SingleHostAddr, SingleHostName, MultiHostName]
 
@@ -273,7 +302,10 @@ def _decode_metadata_url(value: Any) -> Any:
 @dataclass(repr=False)
 class PoolMetadata(ArrayCBORSerializable):
     """``PoolMetadata`` (cardano-ledger-core ``StakePool.hs:330-334,668-670``): a
-    ``Url`` (at most 128 bytes, 64 before version 9) and a hash of any length."""
+    ``Url`` (at most 128 bytes, 64 before version 9) and a hash of any length,
+    ``decodeRecordNamed "PoolMetadata" (const 2)``."""
+
+    _HASKELL_DECODER = (RECORD, "PoolMetadata")
 
     url: str = field(metadata={"object_hook": _decode_metadata_url})
     pool_metadata_hash: PoolMetadataHash

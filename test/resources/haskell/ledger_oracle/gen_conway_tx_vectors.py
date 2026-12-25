@@ -13,8 +13,15 @@ and bootstrap witnesses, Conway at 10 or Babbage at 7. The stage-4 vectors (``s4
 cover repeated map keys, the transaction array, redeemer indexes, the update field
 and the Plutus data and metadata bounds, and also use Shelley (2), Allegra (3) and
 Mary (4). The stage-5 vectors (``s5``) cover the address error texts: Shelley
-headers, the Byron decoder and account addresses. For the accepted stage-2 to
-stage-5 vectors the oracle also decodes the
+headers, the Byron decoder and account addresses. The stage-6 vectors (``s6``)
+cover the records Haskell decodes from a definite or an indefinite array (and the
+ones it refuses indefinite), each encoded definite, indefinite and malformed, the
+same value in both encodings inside a set, one whole transaction of indefinite
+records, Shelley's MultiSig, and Byron addresses in more positions and eras; they
+use Shelley (2), Mary (4), Babbage (7) and Conway (10). The ``s6 review`` rows
+add legacy and map outputs at every era (Alonzo at 6 too), null ``ExUnits``, the
+Shelley ``Update`` record and repeated map keys whose dropped entry is malformed. For the accepted stage-2 to
+stage-6 vectors the oracle also decodes the
 witness set (kind ``witnesses``) and the auxiliary data (kind ``auxdata``) and
 returns their hashes over the original bytes, and the expected datum and native
 script hashes are computed from the vector's own bytes. A vector Haskell
@@ -2483,6 +2490,879 @@ def stage5_vectors() -> dict:
     return V
 
 
+# --- stage 6: records decoded definite or indefinite (M7.1.4c) -----------------------
+#
+# Haskell reads every record with one of three decoders (cardano-ledger-binary
+# ``Decoding/Decoder.hs:644-699`` and ``Decoding/Coders.hs:479-482``), and which one
+# decides whether an indefinite-length array is accepted:
+#
+# * ``decodeRecordSum`` (``Summands`` in Coders): credentials, DRep, Voter, every
+#   certificate, governance actions, pool relays, native scripts, datum options and
+#   scripts. Definite or indefinite; the size is checked after the fields.
+# * ``decodeRecordNamed`` with a field decoder: TxIn, WitVKey, BootstrapWitness,
+#   PoolMetadata, ProtVer (``CBORGroup``), the voting thresholds, the list-form
+#   redeemer and the redeemer key. Definite or indefinite, as above.
+# * ``decode (RecD ..)``, below protocol version 12: Anchor, GovActionId,
+#   VotingProcedure, ProposalProcedure, Constitution, ExUnits, Prices, the Mary
+#   Value and the Shelley-MA auxiliary data. The size is checked before the fields
+#   and an indefinite array is always refused.
+#
+# Each site below is one record in a transaction, encoded definite, indefinite, and
+# malformed: an extra element (definite and indefinite), a missing element, a bad
+# tag. The rows also cover the same value in both encodings inside a set or a map
+# key, a whole transaction of indefinite records, Shelley's MultiSig, and Byron
+# addresses in more positions and eras than stage 5.
+
+
+def indef(*xs: bytes) -> bytes:
+    return b"\x9f" + b"".join(xs) + b"\xff"
+
+
+S6_POOL = [
+    bs(PKH),
+    bs(H32),
+    uint(0),
+    uint(340_000_000),
+    ratio(uint(1), uint(2)),
+    bs(REWARD),
+    set258(bs(PKH)),
+    arr(),
+    NULL,
+]
+S6_RATIO = ratio(uint(1), uint(2))
+S6_GAID = [bs(TXID), uint(0)]
+
+
+def stage6_vectors() -> dict:
+    import zlib
+
+    V = {}
+
+    def forms(xs, bad_tag=None):
+        xs = list(xs)
+        out = {
+            "def": arr(*xs),
+            "indef": indef(*xs),
+            "indef extra": indef(*xs, uint(0)),
+            "def extra": arr(*xs, uint(0)),
+        }
+        if len(xs) > 1:
+            out["indef short"] = indef(*xs[:-1])
+        if bad_tag is not None:
+            out["indef bad tag"] = indef(uint(bad_tag), *xs[1:])
+        return out
+
+    def site(prefix, xs, build, era=CONWAY, bad_tag=None, only=None):
+        for form, rec in forms(xs, bad_tag).items():
+            if only is None or form in only:
+                V[f"s6 {prefix} {form}"] = (build(rec), era)
+
+    def with_certs(*cs, era=CONWAY):
+        if era == CONWAY:
+            return tx(body(certs(*cs)))
+        return tx(body((uint(4), arr(*cs)), inputs=arr(txin())), untagged_wits())
+
+    def pool(babbage=False, **kw):
+        p = list(S6_POOL)
+        if babbage:
+            p[6] = arr(bs(PKH))  # no set tag before version 9
+        for k, v in kw.items():
+            p[{"relays": 7, "meta": 8}[k]] = v
+        return arr(uint(3), *p)
+
+    drep_key = [uint(0), bs(PKH)]
+
+    # Credentials (``Summands "Credential"``).
+    site("cred key", drep_key, lambda r: with_certs(arr(uint(0), r)), bad_tag=2)
+    site("cred script", [uint(1), bs(PKH)], lambda r: with_certs(arr(uint(0), r)))
+    site(
+        "cred at babbage",
+        drep_key,
+        lambda r: with_certs(arr(uint(0), r), era=BABBAGE),
+        era=BABBAGE,
+        only=("def", "indef", "indef extra"),
+    )
+    site("cold cred", drep_key, lambda r: with_certs(arr(uint(14), r, CRED)))
+    site("hot cred", [uint(1), bs(PKH)], lambda r: with_certs(arr(uint(14), CRED, r)))
+    site(
+        "drep cred",
+        drep_key,
+        lambda r: with_certs(arr(uint(16), r, uint(0), NULL)),
+        bad_tag=2,
+    )
+
+    # DRep (``Summands "DRep"``).
+    site("drep key", drep_key, lambda r: with_certs(arr(uint(9), CRED, r)), bad_tag=4)
+    site("drep script", [uint(1), bs(PKH)], lambda r: with_certs(arr(uint(9), CRED, r)))
+    site("drep abstain", [uint(2)], lambda r: with_certs(arr(uint(9), CRED, r)))
+    site("drep no confidence", [uint(3)], lambda r: with_certs(arr(uint(9), CRED, r)))
+    V["s6 drep abstain with a hash indef"] = (
+        with_certs(arr(uint(9), CRED, indef(uint(2), bs(PKH)))),
+        CONWAY,
+    )
+    V["s6 drep empty indef"] = (with_certs(arr(uint(9), CRED, indef())), CONWAY)
+
+    # Certificates (``decodeRecordSum "ConwayTxCert"`` / ``"ShelleyTxCert"``).
+    cert_fields = {
+        0: [CRED],
+        1: [CRED],
+        2: [CRED, bs(PKH)],
+        3: S6_POOL,
+        4: [bs(PKH), uint(300)],
+        7: [CRED, uint(0)],
+        8: [CRED, uint(0)],
+        9: [CRED, arr(*drep_key)],
+        10: [CRED, bs(PKH), arr(*drep_key)],
+        11: [CRED, bs(PKH), uint(0)],
+        12: [CRED, arr(*drep_key), uint(0)],
+        13: [CRED, bs(PKH), arr(*drep_key), uint(0)],
+        14: [CRED, CRED],
+        15: [CRED, NULL],
+        16: [CRED, uint(0), NULL],
+        17: [CRED, uint(0)],
+        18: [CRED, NULL],
+    }
+    for code, fields in cert_fields.items():
+        site(f"cert {code}", [uint(code)] + fields, with_certs)
+    for code in (0, 1, 2, 3, 4):
+        fields = list(cert_fields[code])
+        if code == 3:
+            fields[6] = arr(bs(PKH))
+        site(
+            f"cert {code} at babbage",
+            [uint(code)] + fields,
+            lambda r: with_certs(r, era=BABBAGE),
+            era=BABBAGE,
+            only=("def", "indef", "indef extra", "indef short"),
+        )
+    for code in (7, 9, 14, 16):
+        # Conway's certificates are unknown keys before version 9.
+        site(
+            f"conway cert {code} at babbage",
+            [uint(code)] + cert_fields[code],
+            lambda r: with_certs(r, era=BABBAGE),
+            era=BABBAGE,
+            only=("def", "indef"),
+        )
+    V["s6 cert tag 19 indef"] = (with_certs(indef(uint(19), CRED)), CONWAY)
+    V["s6 cert empty indef"] = (with_certs(indef()), CONWAY)
+    # Genesis delegation and MIR certificates, accepted by Haskell before version 9.
+    for name, xs in (
+        ("genesis delegation", [uint(5), bs(PKH), bs(PKH), bs(H32)]),
+        ("mir to the other pot", [uint(6), arr(uint(0), uint(1))]),
+        ("mir to accounts", [uint(6), arr(uint(0), mp((CRED, uint(1))))]),
+    ):
+        site(
+            f"{name} at babbage",
+            xs,
+            lambda r: with_certs(r, era=BABBAGE),
+            era=BABBAGE,
+            only=("def", "indef"),
+        )
+
+    # Pool registration parts.
+    site(
+        "relay single host addr",
+        [uint(0), NULL, bs(bytes([1, 2, 3, 4])), NULL],
+        lambda r: with_certs(pool(relays=arr(r))),
+        bad_tag=3,
+    )
+    site(
+        "relay single host name",
+        [uint(1), NULL, text("a.example")],
+        lambda r: with_certs(pool(relays=arr(r))),
+    )
+    site(
+        "relay multi host name",
+        [uint(2), text("a.example")],
+        lambda r: with_certs(pool(relays=arr(r))),
+    )
+    site(
+        "relay at babbage",
+        [uint(0), NULL, bs(bytes([1, 2, 3, 4])), NULL],
+        lambda r: with_certs(pool(babbage=True, relays=arr(r)), era=BABBAGE),
+        era=BABBAGE,
+        only=("def", "indef"),
+    )
+    site(
+        "pool metadata",
+        [text("https://a"), bs(H32)],
+        lambda r: with_certs(pool(meta=r)),
+    )
+    V["s6 pool margin rational indef"] = (
+        with_certs(
+            arr(uint(3), *S6_POOL[:4], tag(30, indef(uint(1), uint(2))), *S6_POOL[5:])
+        ),
+        CONWAY,
+    )
+
+    # Anchors (``RecD Anchor``).
+    site(
+        "anchor in resign",
+        [text("a"), bs(H32)],
+        lambda r: with_certs(arr(uint(15), CRED, r)),
+    )
+    site(
+        "anchor in drep registration",
+        [text("a"), bs(H32)],
+        lambda r: with_certs(arr(uint(16), CRED, uint(0), r)),
+    )
+
+    # Votes.
+    def vote_tx(
+        voter=arr(uint(4), bs(PKH)), gaid=arr(*S6_GAID), proc=arr(uint(1), NULL)
+    ):
+        return tx(body((uint(19), mp((voter, mp((gaid, proc)))))))
+
+    site("voter pool", [uint(4), bs(PKH)], lambda r: vote_tx(voter=r), bad_tag=6)
+    site("voter committee key", [uint(0), bs(PKH)], lambda r: vote_tx(voter=r))
+    site("voter drep script", [uint(3), bs(PKH)], lambda r: vote_tx(voter=r))
+    V["s6 voter pool script indef"] = (vote_tx(voter=indef(uint(5), bs(PKH))), CONWAY)
+    site("gov action id as vote key", S6_GAID, lambda r: vote_tx(gaid=r))
+    site("voting procedure", [uint(1), NULL], lambda r: vote_tx(proc=r))
+    site(
+        "anchor in voting procedure",
+        [text("a"), bs(H32)],
+        lambda r: vote_tx(proc=arr(uint(1), r)),
+    )
+
+    # Proposals.
+    def prop_tx(action=arr(uint(6)), anc=None, proc=None):
+        p = proc or arr(uint(100), bs(REWARD), action, anc or anchor())
+        return tx(body((uint(20), set258(p))))
+
+    site(
+        "proposal procedure",
+        [uint(100), bs(REWARD), arr(uint(6)), anchor()],
+        lambda r: prop_tx(proc=r),
+    )
+    site("anchor in proposal", [text("a"), bs(H32)], lambda r: prop_tx(anc=r))
+    actions = {
+        0: [NULL, mp((uint(0), uint(1))), NULL],
+        1: [NULL, arr(uint(10), uint(1))],
+        2: [mp((bs(REWARD), uint(1))), NULL],
+        3: [NULL],
+        4: [NULL, set258(), mp(), ratio(uint(2), uint(3))],
+        5: [NULL, arr(anchor(), NULL)],
+        6: [],
+    }
+    for code, fields in actions.items():
+        site(f"gov action {code}", [uint(code)] + fields, lambda r: prop_tx(action=r))
+    V["s6 gov action tag 7 indef"] = (prop_tx(action=indef(uint(7))), CONWAY)
+    site("previous gov action id", S6_GAID, lambda r: prop_tx(action=arr(uint(3), r)))
+    site(
+        "constitution",
+        [anchor(), NULL],
+        lambda r: prop_tx(action=arr(uint(5), NULL, r)),
+    )
+    site(
+        "anchor in constitution",
+        [text("a"), bs(H32)],
+        lambda r: prop_tx(action=arr(uint(5), NULL, arr(r, NULL))),
+    )
+    site(
+        "protocol version in hard fork",
+        [uint(10), uint(1)],
+        lambda r: prop_tx(action=arr(uint(1), NULL, r)),
+    )
+
+    def update(key, value):
+        return prop_tx(action=arr(uint(0), NULL, mp((uint(key), value)), NULL))
+
+    site("prices", [S6_RATIO, S6_RATIO], lambda r: update(19, r))
+    site("max tx ex units", [uint(1), uint(1)], lambda r: update(20, r))
+    site("pool voting thresholds", [S6_RATIO] * 5, lambda r: update(25, r))
+    site("drep voting thresholds", [S6_RATIO] * 10, lambda r: update(26, r))
+    site(
+        "cred in committee removal",
+        drep_key,
+        lambda r: prop_tx(action=arr(uint(4), NULL, set258(r), mp(), S6_RATIO)),
+    )
+    site(
+        "cred in committee addition",
+        drep_key,
+        lambda r: prop_tx(
+            action=arr(uint(4), NULL, set258(), mp((r, uint(500))), S6_RATIO)
+        ),
+    )
+    V["s6 committee quorum rational indef"] = (
+        prop_tx(
+            action=arr(uint(4), NULL, set258(), mp(), tag(30, indef(uint(2), uint(3))))
+        ),
+        CONWAY,
+    )
+
+    # Witnesses.
+    def script_wits(*scripts):
+        return wits(None, (uint(1), set258(*scripts)))
+
+    site("vkey witness", [bs(VKEY), bs(SIG)], lambda r: tx(w=wits(set258(r))))
+    site(
+        "bootstrap witness",
+        [bs(VKEY), bs(SIG), bs(bytes(32)), bs(b"\xa0")],
+        lambda r: tx(w=bootstrap_wits(r)),
+    )
+    site("native sig", [uint(0), bs(PKH)], lambda r: tx(w=script_wits(r)), bad_tag=6)
+    site(
+        "native all of",
+        [uint(1), arr(arr(uint(0), bs(PKH)))],
+        lambda r: tx(w=script_wits(r)),
+    )
+    site(
+        "native nested sig",
+        [uint(0), bs(PKH)],
+        lambda r: tx(w=script_wits(arr(uint(1), arr(r)))),
+    )
+    site(
+        "native m of n",
+        [uint(3), uint(1), arr(arr(uint(0), bs(PKH)))],
+        lambda r: tx(w=script_wits(r)),
+    )
+    site("native after", [uint(4), uint(10)], lambda r: tx(w=script_wits(r)))
+    site(
+        "redeemer list entry",
+        [uint(0), uint(0), uint(0), arr(uint(1), uint(1))],
+        lambda r: tx(w=wits(None, (uint(5), arr(r)))),
+    )
+    site(
+        "redeemer key",
+        [uint(0), uint(0)],
+        lambda r: tx(
+            w=wits(None, (uint(5), mp((r, arr(uint(0), arr(uint(1), uint(1)))))))
+        ),
+    )
+    site(
+        "redeemer value",
+        [uint(0), arr(uint(1), uint(1))],
+        lambda r: tx(w=wits(None, (uint(5), mp((arr(uint(0), uint(0)), r))))),
+    )
+    site(
+        "ex units in redeemer",
+        [uint(1), uint(1)],
+        lambda r: tx(
+            w=wits(None, (uint(5), mp((arr(uint(0), uint(0)), arr(uint(0), r)))))
+        ),
+    )
+
+    def early_tx(era, scripts):
+        return (
+            arr(
+                shelley_body(),
+                mp((uint(0), arr(arr(bs(VKEY), bs(SIG)))), (uint(1), arr(*scripts))),
+                NULL,
+            ),
+            era,
+        )
+
+    for form, rec in forms([uint(0), bs(PKH)]).items():
+        V[f"s6 multisig at shelley {form}"] = early_tx(SHELLEY, [rec])
+        V[f"s6 timelock at mary {form}"] = early_tx(MARY, [rec])
+    V["s6 multisig time lock at shelley"] = early_tx(SHELLEY, [arr(uint(4), uint(1))])
+    V["s6 multisig time lock at shelley indef"] = early_tx(
+        SHELLEY, [indef(uint(5), uint(1))]
+    )
+
+    # Inputs and outputs.
+    site("txin", [bs(TXID), uint(0)], lambda r: tx(body(inputs=set258(r))))
+    site(
+        "collateral txin",
+        [bs(TXID), uint(1)],
+        lambda r: tx(body((uint(13), set258(r)))),
+    )
+    site(
+        "legacy output", [bs(ADDR), uint(2_000_000)], lambda r: tx(body(outputs=arr(r)))
+    )
+
+    def map_out(*kv):
+        return tx(
+            body(outputs=arr(mp((uint(0), bs(ADDR)), (uint(1), uint(2_000_000)), *kv)))
+        )
+
+    site("datum hash", [uint(0), bs(H32)], lambda r: map_out((uint(2), r)), bad_tag=2)
+    site(
+        "inline datum", [uint(1), tag(24, bs(uint(5)))], lambda r: map_out((uint(2), r))
+    )
+    site(
+        "script ref native",
+        [uint(0), arr(uint(0), bs(PKH))],
+        lambda r: map_out((uint(3), tag(24, bs(r)))),
+    )
+    site(
+        "script ref plutus v2",
+        [uint(2), bs(b"\x01\x02\x03\x04")],
+        lambda r: map_out((uint(3), tag(24, bs(r)))),
+    )
+    assets = mp((bs(POLICY), mp((bs(b"a"), uint(1)))))
+    site(
+        "value in map output",
+        [uint(2_000_000), assets],
+        lambda r: tx(body(outputs=arr(mp((uint(0), bs(ADDR)), (uint(1), r))))),
+    )
+    site(
+        "value in legacy output",
+        [uint(2_000_000), assets],
+        lambda r: tx(body(outputs=arr(arr(bs(ADDR), r)))),
+    )
+    site(
+        "value at mary",
+        [uint(2_000_000), assets],
+        lambda r: arr(
+            mp(
+                (uint(0), arr(txin())),
+                (uint(1), arr(arr(bs(ADDR), r))),
+                (uint(2), uint(200_000)),
+                (uint(3), uint(1_000)),
+            ),
+            untagged_wits(),
+            NULL,
+        ),
+        era=MARY,
+    )
+
+    # Auxiliary data in the Shelley-MA form (``RecD AllegraTxAuxDataRaw``).
+    site("shelley-ma aux data", [mp((uint(1), uint(1))), arr()], lambda r: tx(aux=r))
+    site(
+        "shelley-ma aux data at mary",
+        [mp((uint(1), uint(1))), arr()],
+        lambda r: arr(shelley_body(), untagged_wits(), r),
+        era=MARY,
+    )
+
+    # The same value in both encodings, inside a set or as a map key: Haskell
+    # compares the decoded values (a native script by its bytes, ``Timelock`` is
+    # ``MemoBytes``).
+    cert0 = [uint(0), CRED]
+    wit = [bs(VKEY), bs(SIG)]
+    sig = [uint(0), bs(PKH)]
+    voter = [uint(4), bs(PKH)]
+    V["s6 same cert definite and indefinite"] = (
+        with_certs(arr(*cert0), indef(*cert0)),
+        CONWAY,
+    )
+    V["s6 same cert definite and indefinite at babbage"] = (
+        with_certs(arr(*cert0), indef(*cert0), era=BABBAGE),
+        BABBAGE,
+    )
+    V["s6 same vkey witness definite and indefinite"] = (
+        tx(w=wits(set258(arr(*wit), indef(*wit)))),
+        CONWAY,
+    )
+    V["s6 same native script definite and indefinite"] = (
+        tx(w=script_wits(arr(*sig), indef(*sig))),
+        CONWAY,
+    )
+    datum = [uint(1)]
+    V["s6 same datum definite and indefinite"] = (
+        tx(w=datum_wits(tag(121, arr(*datum)), tag(121, indef(*datum)))),
+        CONWAY,
+    )
+    V["s6 same voter definite and indefinite"] = (
+        tx(
+            body(
+                (
+                    uint(19),
+                    mp(
+                        (arr(*voter), mp((arr(*S6_GAID), arr(uint(1), NULL)))),
+                        (indef(*voter), mp((arr(*S6_GAID), arr(uint(0), NULL)))),
+                    ),
+                )
+            )
+        ),
+        CONWAY,
+    )
+    V["s6 same committee member definite and indefinite"] = (
+        prop_tx(
+            action=arr(
+                uint(4),
+                NULL,
+                set258(),
+                mp((arr(*drep_key), uint(500)), (indef(*drep_key), uint(501))),
+                S6_RATIO,
+            )
+        ),
+        CONWAY,
+    )
+    V["s6 same redeemer key definite and indefinite"] = (
+        tx(
+            w=wits(
+                None,
+                (
+                    uint(5),
+                    mp(
+                        (arr(uint(0), uint(0)), arr(uint(0), arr(uint(1), uint(1)))),
+                        (indef(uint(0), uint(0)), arr(uint(1), arr(uint(1), uint(1)))),
+                    ),
+                ),
+            )
+        ),
+        CONWAY,
+    )
+
+    # One whole transaction whose certificates, votes, proposals, inputs and
+    # witnesses are indefinite-length records.
+    cred_a = indef(uint(0), bs(PKH))
+    certificates = set258(
+        indef(uint(7), cred_a, uint(2_000_000)),
+        indef(uint(9), cred_a, indef(uint(0), bs(PKH))),
+        indef(
+            uint(10), indef(uint(1), bs(bytes([0xEE]) * 28)), bs(PKH), indef(uint(2))
+        ),
+        indef(
+            uint(14),
+            indef(uint(0), bs(bytes([0x11]) * 28)),
+            indef(uint(1), bs(bytes([0x22]) * 28)),
+        ),
+        indef(
+            uint(16), indef(uint(0), bs(bytes([0x33]) * 28)), uint(500_000_000), NULL
+        ),
+        indef(
+            uint(3),
+            *S6_POOL[:7],
+            arr(
+                indef(uint(0), NULL, bs(bytes([1, 2, 3, 4])), NULL),
+                indef(uint(2), text("a.example")),
+            ),
+            arr(text("https://a"), bs(H32)),
+        ),
+    )
+    votes_ = mp(
+        (
+            indef(uint(2), bs(bytes([0x33]) * 28)),
+            mp((arr(*S6_GAID), arr(uint(1), NULL))),
+        ),
+        (indef(uint(4), bs(PKH)), mp((arr(bs(TXID), uint(1)), arr(uint(0), anchor())))),
+    )
+    proposals = set258(
+        arr(
+            uint(100),
+            bs(REWARD),
+            indef(uint(1), NULL, indef(uint(10), uint(1))),
+            anchor(),
+        ),
+        arr(
+            uint(100),
+            bs(REWARD),
+            indef(
+                uint(4),
+                NULL,
+                set258(indef(uint(0), bs(bytes([0x44]) * 28))),
+                mp((indef(uint(1), bs(bytes([0x55]) * 28)), uint(500))),
+                S6_RATIO,
+            ),
+            anchor(),
+        ),
+        arr(
+            uint(100),
+            bs(REWARD),
+            indef(uint(0), NULL, mp((uint(25), indef(*([S6_RATIO] * 5)))), NULL),
+            anchor(),
+        ),
+    )
+    V["s6 whole tx of indefinite records"] = (
+        tx(
+            body(
+                (uint(4), certificates),
+                (uint(19), votes_),
+                (uint(20), proposals),
+                inputs=set258(indef(bs(TXID), uint(0))),
+            ),
+            wits(
+                set258(indef(bs(VKEY), bs(SIG))),
+                (
+                    uint(1),
+                    set258(
+                        indef(
+                            uint(1),
+                            arr(indef(uint(0), bs(PKH)), indef(uint(4), uint(5))),
+                        )
+                    ),
+                ),
+            ),
+        ),
+        CONWAY,
+    )
+
+    # Byron addresses: attributes checked as Haskell checks them (stage 5), here
+    # in a collateral return, a Babbage output and the Shelley and Mary outputs.
+    def byron(attrs: bytes = mp(), crc_delta: int = 0) -> bytes:
+        payload = arr(bs(PKH), attrs, uint(0))
+        crc = (zlib.crc32(payload) + crc_delta) & 0xFFFFFFFF
+        return b"\x82\xd8\x18" + bs(payload) + uint(crc)
+
+    byron_attrs = {
+        "valid": mp(),
+        "valid network magic": mp((uint(2), bs(uint(1)))),
+        "valid unknown key": mp((uint(7), bs(b"\x00"))),
+        "network magic non-canonical": mp((uint(2), bs(b"\x18\x01"))),
+        "derivation path not bytes": mp((uint(1), bs(uint(1)))),
+        "keys descending": mp((uint(2), bs(uint(1))), (uint(1), bs(bs(b"")))),
+        "value not bytes": mp((uint(5), uint(1))),
+    }
+    early_body = lambda addr: mp(  # noqa: E731
+        (uint(0), arr(txin())),
+        (uint(1), arr(arr(bs(addr), uint(2_000_000)))),
+        (uint(2), uint(200_000)),
+        (uint(3), uint(1_000)),
+    )
+    for name, attrs in byron_attrs.items():
+        addr = byron(attrs)
+        V[f"s6 byron {name} in collateral return"] = (
+            tx(body((uint(16), out(addr=bs(addr))))),
+            CONWAY,
+        )
+        V[f"s6 byron {name} at babbage"] = (
+            tx(
+                body(
+                    outputs=arr(mp((uint(0), bs(addr)), (uint(1), uint(2_000_000)))),
+                    inputs=arr(txin()),
+                ),
+                untagged_wits(),
+            ),
+            BABBAGE,
+        )
+        V[f"s6 byron {name} at shelley"] = (
+            arr(early_body(addr), untagged_wits(), NULL),
+            SHELLEY,
+        )
+        V[f"s6 byron {name} at mary"] = (
+            arr(early_body(addr), untagged_wits(), NULL),
+            MARY,
+        )
+    V["s6 byron bad crc in collateral return"] = (
+        tx(body((uint(16), out(addr=bs(byron(crc_delta=1)))))),
+        CONWAY,
+    )
+    V.update(_byron_fuzz_vectors(300))
+    V.update(_stage6_review_vectors())
+    return V
+
+
+ALONZO = ("alonzo", 6)
+
+
+def _stage6_review_vectors() -> dict:
+    """Rows from the adversarial review of stage 6: legacy outputs at every era
+    (``ShelleyTxOut`` is a record of exactly two below version 5; the Alonzo and
+    Babbage decoders take two or three, and the datum hash is never null), a null
+    ``ExUnits``, the Shelley ``Update`` record (``RecD``), and maps with a repeated
+    key whose dropped entry does not decode (Haskell decodes every pair before
+    ``Map.fromList``)."""
+    V = {}
+    bad_int64 = b"\x1b\x80\x00\x00\x00\x00\x00\x00\x00"  # 2^63
+    legacy = {
+        "def 1": arr(bs(ADDR)),
+        "def 3 hash": arr(bs(ADDR), uint(2_000_000), bs(H32)),
+        "def 3 null": arr(bs(ADDR), uint(2_000_000), NULL),
+        "def 4": arr(bs(ADDR), uint(2_000_000), bs(H32), bs(H32)),
+        "indef 2": indef(bs(ADDR), uint(2_000_000)),
+        "indef 3 hash": indef(bs(ADDR), uint(2_000_000), bs(H32)),
+        "indef 3 null": indef(bs(ADDR), uint(2_000_000), NULL),
+        "indef 4": indef(bs(ADDR), uint(2_000_000), bs(H32), bs(H32)),
+    }
+    for form, o in legacy.items():
+        V[f"s6 review legacy output {form}"] = (tx(body(outputs=arr(o))), CONWAY)
+        for era in (ALONZO, BABBAGE):
+            V[f"s6 review legacy output {form} at {era[0]}"] = (
+                tx(body(outputs=arr(o), inputs=arr(txin())), untagged_wits()),
+                era,
+            )
+        for era in (SHELLEY, MARY):
+            V[f"s6 review legacy output {form} at {era[0]}"] = (
+                arr(
+                    mp(
+                        (uint(0), arr(txin())),
+                        (uint(1), arr(o)),
+                        (uint(2), uint(200_000)),
+                        (uint(3), uint(1_000)),
+                    ),
+                    untagged_wits(),
+                    NULL,
+                ),
+                era,
+            )
+
+    # The map form of an output exists from Babbage.
+    map_output = mp((uint(0), bs(ADDR)), (uint(1), uint(2_000_000)))
+    for era in (SHELLEY, MARY, ALONZO):
+        if era[1] < 5:
+            raw = arr(
+                mp(
+                    (uint(0), arr(txin())),
+                    (uint(1), arr(map_output)),
+                    (uint(2), uint(200_000)),
+                    (uint(3), uint(1_000)),
+                ),
+                untagged_wits(),
+                NULL,
+            )
+        else:
+            raw = tx(body(outputs=arr(map_output), inputs=arr(txin())), untagged_wits())
+        V[f"s6 review map output at {era[0]}"] = (raw, era)
+
+    # ``ExUnits`` is a record, never null; the map form's value is a pair.
+    V["s6 review redeemer list ex units null"] = (
+        tx(w=wits(None, (uint(5), arr(arr(uint(0), uint(0), uint(0), NULL))))),
+        CONWAY,
+    )
+    V["s6 review redeemer map ex units null"] = (
+        tx(w=wits(None, (uint(5), mp((arr(uint(0), uint(0)), arr(uint(0), NULL)))))),
+        CONWAY,
+    )
+
+    # A repeated key: the dropped entry decodes too.
+    rkey = arr(uint(0), uint(0))
+    good = arr(uint(0), arr(uint(1), uint(1)))
+    for name, first in (
+        ("short value", arr(uint(0))),
+        ("indefinite value", indef(uint(0), arr(uint(1), uint(1)))),
+        ("ex units null", arr(uint(0), NULL)),
+        ("good value", good),
+    ):
+        V[f"s6 review redeemer map repeated key, first {name}"] = (
+            tx(w=wits(None, (uint(5), mp((rkey, first), (rkey, good))))),
+            CONWAY,
+        )
+    pol = bs(POLICY)
+    mint_bad = mp((pol, mp((bs(b"a"), bad_int64))), (pol, mp((bs(b"a"), uint(1)))))
+    asset_bad = mp((pol, mp((bs(b"a"), bad_int64), (bs(b"a"), uint(1)))))
+    out_bad = mp((pol, mp((bs(b"a"), nint(-1)))), (pol, mp((bs(b"a"), uint(1)))))
+    for era in (MARY, BABBAGE):
+        early = era == MARY
+
+        def with_body(*extra, outputs=None, _early=early):
+            if _early:
+                return arr(
+                    mp(
+                        (uint(0), arr(txin())),
+                        (uint(1), outputs or arr(out())),
+                        (uint(2), uint(200_000)),
+                        (uint(3), uint(1_000)),
+                        *extra,
+                    ),
+                    untagged_wits(),
+                    NULL,
+                )
+            return tx(
+                body(*extra, inputs=arr(txin()), outputs=outputs), untagged_wits()
+            )
+
+        V[f"s6 review mint repeated policy, first quantity 2^63 at {era[0]}"] = (
+            with_body((uint(9), mint_bad)),
+            era,
+        )
+        V[f"s6 review mint repeated asset, first quantity 2^63 at {era[0]}"] = (
+            with_body((uint(9), asset_bad)),
+            era,
+        )
+        V[f"s6 review output repeated policy, first quantity -1 at {era[0]}"] = (
+            with_body(outputs=arr(arr(bs(ADDR), arr(uint(2_000_000), out_bad)))),
+            era,
+        )
+
+    # The Shelley to Babbage ``Update`` (``decode (RecD Update <! From <! From)``).
+    proposed = mp((bs(bytes(28)), mp((uint(0), uint(44)))))
+    for form, update in (
+        ("def", arr(proposed, uint(0))),
+        ("indef", indef(proposed, uint(0))),
+        ("short", arr(proposed)),
+        ("extra", arr(proposed, uint(0), uint(0))),
+        ("epoch null", arr(proposed, NULL)),
+        ("not an array", proposed),
+    ):
+        V[f"s6 review babbage update {form}"] = (
+            tx(body((uint(6), update), inputs=arr(txin())), untagged_wits()),
+            BABBAGE,
+        )
+    return V
+
+
+def _byron_fuzz_vectors(count: int) -> dict:
+    """Byron addresses with random (seeded) attributes, roots and types, nearly all
+    with a valid CRC, so that the attribute checks decide (``Byron.decodeAddress``,
+    cardano-ledger-core ``Address.hs``; stage 5 has the hand-picked cases)."""
+    import random
+    import zlib
+
+    rnd = random.Random(674)
+
+    def non_minimal(v: int) -> bytes:
+        for ai, n in ((24, 1), (25, 2), (26, 4), (27, 8)):
+            if v < (1 << (8 * n)) and h(0, v)[0] & 0x1F != ai:
+                return bytes([ai]) + v.to_bytes(n, "big")
+        return h(0, v)
+
+    def value(key: int) -> bytes:
+        plain = rnd.random() < 0.85
+        if key == 1:
+            inner = rnd.choice(
+                [
+                    bs(bytes(rnd.randrange(0, 40))),
+                    b"\x58\x05" + bytes(5),
+                    bs(bytes(3)) + b"\x00",
+                    uint(7),
+                    text("x"),
+                    b"\x5f\x41\x00\xff",
+                    b"",
+                    b"\x9f\xff",
+                ]
+            )
+        elif key == 2:
+            inner = rnd.choice(
+                [
+                    uint(rnd.choice([0, 1, 23, 24, 764824073, 2**32 - 1])),
+                    non_minimal(rnd.choice([0, 1, 5, 300])),
+                    uint(2**32),
+                    nint(-1),
+                    text("m"),
+                    uint(5) + b"\x00",
+                    b"",
+                    bs(b"\x01"),
+                ]
+            )
+        else:
+            inner = rnd.choice([uint(1), bs(b"abc"), b"\xff", b"", arr(), text("t")])
+        if plain:
+            return bs(inner)
+        return rnd.choice(
+            [uint(1), text("v"), b"\x5f" + bs(inner) + b"\xff", arr(bs(inner))]
+        )
+
+    def attributes() -> bytes:
+        r = rnd.random()
+        keys = sorted(rnd.sample([0, 1, 2, 3, 5, 255], rnd.randrange(0, 4)))
+        if rnd.random() < 0.1:
+            keys = list(reversed(keys))
+        if rnd.random() < 0.05 and keys:
+            keys = keys + [keys[-1]]
+        entries = b"".join(
+            (uint(k) if rnd.random() > 0.03 else h(0, 256)) + value(k) for k in keys
+        )
+        if r < 0.08:
+            return b"\xbf" + entries + b"\xff"
+        if r < 0.14:
+            return bytes([0xB8, len(keys)]) + entries
+        return h(5, len(keys)) + entries
+
+    def payload() -> bytes:
+        root = bs(bytes([0xAB]) * rnd.choice([28] * 8 + [27, 29]))
+        kind = rnd.choice(
+            [uint(0)] * 6 + [uint(2), uint(1), uint(3), b"\x18\x00", b"\x18\x02"]
+        )
+        if rnd.random() < 0.04:
+            return b"\x9f" + root + attributes() + kind + b"\xff"
+        return h(4, 3) + root + attributes() + kind
+
+    V = {}
+    for i in range(count):
+        p = payload()
+        crc = zlib.crc32(p)
+        if rnd.random() < 0.03:
+            crc = (crc + 1) & 0xFFFFFFFF
+        addr = b"\x82\xd8\x18" + bs(p) + uint(crc)
+        V[f"s6 byron fuzz {i}"] = (tx(body(outputs=arr(out(addr=bs(addr))))), CONWAY)
+    return V
+
+
 # --- independent CBOR item boundaries (for the expected hashes) --------------------
 
 
@@ -2635,6 +3515,7 @@ def build() -> dict:
     V.update(stage3_vectors())
     V.update(stage4_vectors())
     V.update(stage5_vectors())
+    V.update(stage6_vectors())
     answers = ask_oracle([("tx", era, pv, raw) for raw, (era, pv) in V.values()])
     vectors_out = []
     part_requests = []
@@ -2653,7 +3534,7 @@ def build() -> dict:
             # Haskell re-encodes the transaction array: a definite array, with the
             # is-valid flag even when it was sent without.
             entry["haskell_reencode"] = a["canonical_reencode"]
-        if a["ok"] and name.startswith(("s2 ", "s3 ", "s4 ", "s5 ")):
+        if a["ok"] and name.startswith(("s2 ", "s3 ", "s4 ", "s5 ", "s6 ")):
             hashes = expected_hashes(raw)
             for kind in ("witnesses", "auxdata"):
                 if f"{kind}_cbor" in hashes:

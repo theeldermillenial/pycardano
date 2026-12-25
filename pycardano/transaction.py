@@ -13,13 +13,21 @@ from pprintpp import pformat
 
 from pycardano._immutable import ImmutableValue, _set
 from pycardano._strict import (
+    RECD,
+    RECORD,
+    SUM,
     check_arity,
     check_bytes,
     check_tag,
     decoding_cbor,
     decoding_protocol_version,
+    era_name,
     int64,
+    invalid_key,
+    is_indefinite_array,
+    recd,
     reward_account,
+    size_mismatch,
     word16,
     word64,
     word_hook,
@@ -124,11 +132,18 @@ class TransactionInput(ImmutableValue, ArrayCBORSerializable):
     def from_primitive(
         cls: Type[TransactionInput], values: Union[list, tuple, IndefiniteList]
     ) -> TransactionInput:
-        # ``decodeRecordNamed "TxIn"``: exactly a transaction id and an index.
-        check_arity("TransactionInput", values, 2)
+        # ``decodeRecordNamed "TxIn" (const 2)`` (cardano-ledger-core
+        # ``TxIn.hs:130-135``): exactly a transaction id and an index, a definite or
+        # an indefinite array, its size checked after the fields.
+        if not decoding_cbor():
+            check_arity("TransactionInput", values, 2)
+        elif len(values) < 2:
+            size_mismatch(RECORD, "TxIn", values, 2)
         obj = object.__new__(cls)
         _set(obj, "_txid", _hash_bytes_from_primitive(TransactionId, values[0]))
         _set(obj, "index", word16(values[1], "TxIx"))
+        if decoding_cbor():
+            size_mismatch(RECORD, "TxIn", values, 2)
         return obj
 
     def to_shallow_primitive(self):
@@ -402,30 +417,50 @@ class MultiAsset(DictCBORSerializable):
         return super(self.__class__, self).to_shallow_primitive()
 
 
+def _map_pairs(value: Any) -> Any:
+    """The pairs of a decoded CBOR map, a repeated key's included."""
+    if type(value) is DuplicateKeyMap:
+        return value.pairs
+    if isinstance(value, (dict, FrozenDict)):
+        return value.items()
+    return ()
+
+
 def _check_quantities(
-    multi_asset: MultiAsset, check: Callable[[Any, str], int], what: str
+    value: Any, check: Callable[[Any, str], int], what: str
 ) -> MultiAsset:
-    for asset in multi_asset.values():
-        for quantity in asset.values():
-            check(quantity, what)
+    multi_asset = MultiAsset.from_primitive(value)
+    if decoding_cbor():
+        # Every quantity of the map as encoded: Haskell decodes each entry before
+        # ``Map.fromList`` keeps the last of a repeated key (below version 9).
+        for _, asset in _map_pairs(value):
+            for _, quantity in _map_pairs(asset):
+                check(quantity, what)
+    else:
+        for asset in multi_asset.values():
+            for quantity in asset.values():
+                check(quantity, what)
     return multi_asset
 
 
 def _decode_output_multi_asset(value: Any) -> MultiAsset:
     # Output quantities are Word64 (Mary Value.hs, "expected word").
-    return _check_quantities(
-        MultiAsset.from_primitive(value), word64, "Output asset quantity"
-    )
+    return _check_quantities(value, word64, "Output asset quantity")
 
 
 def _decode_mint(value: Any) -> MultiAsset:
     # Mint quantities are Int64 ("overflow when decoding mint field"), never bignums.
-    return _check_quantities(MultiAsset.from_primitive(value), int64, "Mint quantity")
+    return _check_quantities(value, int64, "Mint quantity")
 
 
 @typechecked
 @dataclass(repr=False)
 class Value(ArrayCBORSerializable):
+    # ``value = coin / [coin, multiasset]``: below protocol version 12 the array is
+    # ``decode (RecD MaryValue ..)`` (cardano-ledger-mary ``Value.hs:299-324``,
+    # ``decodeValuePair``), a definite array of exactly two.
+    _HASKELL_DECODER = (RECD, "")
+
     coin: int = field(default=0, metadata={"object_hook": word_hook(word64, "Coin")})
     """Amount of ADA"""
 
@@ -538,8 +573,27 @@ class _DatumOption(ArrayCBORSerializable):
         type_args: Optional[tuple] = None,
     ) -> _DatumOption:
         # datum_option = [0, hash32] / [1, #6.24(bytes .cbor plutus_data)]
-        check_arity("DatumOption", values, 2)
-        kind = check_tag("DatumOption", values[0])
+        if not decoding_cbor():
+            check_arity("DatumOption", values, 2)
+            kind = check_tag("DatumOption", values[0])
+        else:
+            # ``Summands "Datum"`` (cardano-ledger-core ``Plutus/Data.hs:303-310``):
+            # a definite or an indefinite array; the tag, the field, then the size.
+            if not values:
+                size_mismatch(SUM, "Datum", values, 1)
+            kind = check_tag("DatumOption", values[0])
+            if kind not in (0, 1):
+                raise invalid_key(f"(Datum {era_name()})", kind)
+            if len(values) < 2:
+                size_mismatch(SUM, "Datum", values, 2)
+            option = cls._from_cbor_fields(kind, values[1])
+            size_mismatch(SUM, "Datum", values, 2)
+            return option
+        return cls._from_cbor_fields(kind, values[1])
+
+    @classmethod
+    def _from_cbor_fields(cls, kind: int, value: Primitive) -> _DatumOption:
+        values = [kind, value]
         if kind == 0:
             return _DatumOption(DatumHash.from_primitive(values[1]))
         elif kind == 1:
@@ -631,6 +685,55 @@ class _TransactionOutputLegacy(ArrayCBORSerializable):
     datum_hash: Optional[DatumHash] = field(default=None, metadata={"optional": True})
 
 
+def _txout_error(name: str, message: str) -> DeserializeException:
+    """``DecoderErrorCustom name message``."""
+    return DeserializeException(
+        f"An error occured while decoding {name}.\nError: {message}"
+    )
+
+
+def _decode_legacy_output(
+    values: Union[list, tuple, IndefiniteList],
+) -> _TransactionOutputLegacy:
+    """An output in the array form, on the CBOR decode path, as Haskell decodes it at
+    the protocol version of the decode:
+
+    * below version 5, ``ShelleyTxOut``: ``decodeRecordNamed "ShelleyTxOut" (const
+      2)`` (cardano-ledger-shelley ``TxOut.hs:159-163``), an address and a value in a
+      definite or an indefinite array, its size checked after them; there is no datum
+      hash;
+    * from version 5, ``AlonzoTxOut`` and, from version 7, ``oldTxOut`` of
+      ``BabbageTxOut`` (cardano-ledger-alonzo ``TxOut.hs:390-413``, cardano-ledger-
+      babbage ``TxOut.hs:562-588``): a definite array of two or three is checked
+      before its items, an indefinite one ends after the address and the value or
+      after a datum hash. The datum hash is a ``DataHash``: bytes, never null.
+    """
+    n = len(values)
+    if decoding_protocol_version() < 5:
+        if n < 2:
+            size_mismatch(RECORD, "ShelleyTxOut", values, 2)
+        output = _TransactionOutputLegacy.from_primitive(list(values[:2]))
+        size_mismatch(RECORD, "ShelleyTxOut", values, 2)
+        return output
+    name, what = (
+        ("txout", "txout") if decoding_protocol_version() < 7 else ("TxOut",) * 2
+    )
+    if not is_indefinite_array(values):
+        if n not in (2, 3):
+            wrong = "wrong" if name == "txout" else "Wrong"
+            raise _txout_error(name, f"{wrong} number of terms in {what}")
+    elif n < 2:
+        raise DeserializeException(f"{what}: expected an address and a value")
+    if n >= 3 and values[2] is None:
+        # ``decCBOR`` of a ``DataHash`` (``SafeHash``): cborg's ``decodeBytes``.
+        _TransactionOutputLegacy.from_primitive(list(values[:2]))
+        raise DeserializeException("expected bytes")
+    output = _TransactionOutputLegacy.from_primitive(list(values[:3]))
+    if n > 3:
+        raise _txout_error(name, f"Excess terms in {what}")
+    return output
+
+
 @dataclass(repr=False)
 class TransactionOutput(CBORSerializable):
     """A transaction output, in the array (legacy) or map (post-Alonzo) form.
@@ -706,9 +809,19 @@ class TransactionOutput(CBORSerializable):
         # The legacy form is an array, definite or indefinite (``oldTxOut``,
         # cardano-ledger-babbage ``TxOut.hs:563-588``).
         if isinstance(value, (list, tuple, IndefiniteList)):
-            output = _TransactionOutputLegacy.from_primitive(value)
-            return cls(output.address, output.amount, datum_hash=output.datum_hash)
+            # ``Any``: the legacy amount is typed ``Union[int, Value]``, and
+            # ``__post_init__`` turns an int into a ``Value``.
+            legacy: Any = (
+                _decode_legacy_output(value)
+                if decoding_cbor()
+                else _TransactionOutputLegacy.from_primitive(value)
+            )
+            return cls(legacy.address, legacy.amount, datum_hash=legacy.datum_hash)
         else:
+            if decoding_cbor() and decoding_protocol_version() < 7:
+                # Before Babbage an output is an array only (``ShelleyTxOut``,
+                # ``AlonzoTxOut``: ``decodeRecordNamed`` / ``decodeListLenOrIndef``).
+                raise DeserializeException("expected list len or indef")
             output = _TransactionOutputPostAlonzo.from_primitive(value)
             datum = output.datum.datum if output.datum else None
             # The map form is kept: an output with only an address and a value, or
@@ -779,6 +892,14 @@ def _decode_update(value: Any) -> Any:
     # ``TxBody.hs:186-261``): from version 9 it is an unknown key.
     if decoding_cbor() and decoding_protocol_version() >= 9:
         raise DeserializeException("TxBodyRaw: not a valid key: 6 (update)")
+    if decoding_cbor():
+        # ``decode (RecD Update <! From <! From)`` (cardano-ledger-shelley
+        # ``PParams.hs:269-271``): a definite array of exactly the proposed updates
+        # and an ``EpochNo``. The proposed updates themselves are kept undecoded.
+        if not isinstance(value, (list, tuple, IndefiniteList)):
+            raise DeserializeException("expected list len or indef")
+        recd(value, 2)
+        word64(value[1], "EpochNo")
     return value
 
 

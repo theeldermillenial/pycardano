@@ -42,6 +42,8 @@ from pprintpp import pformat
 from typeguard import typeguard_ignore
 
 from pycardano._strict import (
+    RECD,
+    SUM,
     check_arity,
     check_tag,
     decode_context,
@@ -49,6 +51,8 @@ from pycardano._strict import (
     decode_positive_bignum,
     decoding_cbor,
     decoding_protocol_version,
+    recd,
+    size_mismatch,
 )
 from pycardano.cbor import FrozenDict, cbor2
 from pycardano.exception import DeserializeException, SerializeException
@@ -2115,7 +2119,11 @@ def _build_decode_plan(t: typing.Type) -> Callable[[Any], Any]:
 
         def plan_dict(v, _kp=key_plan, _vp=val_plan, _what=str(t)):
             if type(v) is DuplicateKeyMap:
+                pairs = v.pairs
                 v = resolve_duplicate_keys(v, _what)
+                if decoding_cbor():
+                    # Every pair decodes; the last entry of a key is kept.
+                    return {_kp(key): _vp(val) for key, val in pairs}
             # Tolerate the cbor2 6.x ``frozendict`` for maps nested in a CBORTag value.
             if not isinstance(v, (dict, FrozenDict)):
                 raise _ShapeMismatch(f"Expected dict type but got {type(v)}")
@@ -2153,9 +2161,12 @@ def _build_decode_plan(t: typing.Type) -> Callable[[Any], Any]:
                     pass
                 except DeserializeException as e:
                     errors.append(e)
-            if len(errors) == 1:
-                # Only one alternative takes a value of this shape: its error is the
-                # error (a set field's tagged array, say, is no plain list).
+            if len(errors) == 1 or (
+                errors and all(str(e) == str(errors[0]) for e in errors)
+            ):
+                # Only one alternative takes a value of this shape, or all that take
+                # it fail the same way (a plain list of certificates is both a list
+                # and, before version 9, a set): that error is the error.
                 raise errors[0]
             raise (DeserializeException if errors else _ShapeMismatch)(
                 f"Cannot deserialize object: \n{v}\n in any valid type from {_t_args}."
@@ -2165,11 +2176,24 @@ def _build_decode_plan(t: typing.Type) -> Callable[[Any], Any]:
         if all(type(c) is int for c in codes) and len(set(codes)) == len(codes):
             # A sum of coded records (certificates): the tag selects the alternative,
             # as Haskell's ``decodeRecordSum`` does, and its own error is the error.
-            def plan_coded(v, _by_code=dict(zip(codes, sub_plans)), _any=plan_union):
-                if isinstance(v, (list, tuple)) and v and type(v[0]) is int:
+            unknown_key = getattr(t_args[0], "_haskell_unknown_key", None)
+
+            def plan_coded(
+                v,
+                _by_code=dict(zip(codes, sub_plans)),
+                _any=plan_union,
+                _unknown=unknown_key,
+            ):
+                if (
+                    isinstance(v, (list, tuple, IndefiniteList))
+                    and v
+                    and type(v[0]) is int
+                ):
                     sub = _by_code.get(v[0])
                     if sub is not None:
                         return sub(v)
+                    if _unknown is not None and decoding_cbor() and v[0] >= 0:
+                        raise _unknown(v[0])
                 return _any(v)
 
             return plan_coded
@@ -2454,6 +2478,19 @@ class ArrayCBORSerializable(CBORSerializable):
             primitives.append(val)
         return primitives
 
+    _HASKELL_DECODER: ClassVar[Optional[typing.Tuple[str, str]]] = None
+    """How Haskell decodes this record on the CBOR decode path, as ``(kind, name)``:
+
+    * ``(RECD, "")``: ``decode (RecD ..)``; the size is checked before the fields and
+      an indefinite-length array is refused;
+    * ``(RECORD, name)``: ``decodeRecordNamed name``; definite or indefinite, the size
+      is checked after the fields;
+    * ``None``: the element count is checked before the fields, with pycardano's
+      text.
+
+    See :func:`pycardano._strict.size_mismatch` and :func:`pycardano._strict.recd`.
+    """
+
     @classmethod
     @limit_primitive_type(list, tuple, IndefiniteList)
     def from_primitive(
@@ -2474,13 +2511,22 @@ class ArrayCBORSerializable(CBORSerializable):
         field_plan = _array_field_plan(cls)
         low, high = _array_arity(cls)
         n_values = len(values)
-        if not low <= n_values <= high and decoding_cbor():
+        haskell = cls._HASKELL_DECODER if decoding_cbor() else None
+        if haskell is not None and haskell[0] == RECD:
+            recd(values, high)
+        elif not low <= n_values <= high and decoding_cbor():
             # On the CBOR decode path the element count must match the record, as
             # Haskell's ``decodeRecordNamed`` requires. Python callers of
             # ``from_primitive`` keep the lenient behaviour below.
-            check_arity(cls.__name__, values, low, high)
+            if haskell is None:
+                check_arity(cls.__name__, values, low, high)
+            elif n_values < low:
+                size_mismatch(haskell[0], haskell[1], values, low)
 
         restored_vals = [handler(v) for (_, handler), v in zip(field_plan, values)]
+        if haskell is not None and n_values > high:
+            # ``decodeRecordNamed`` decodes the fields, then finds the excess.
+            size_mismatch(haskell[0], haskell[1], values, high)
         obj = cls(*restored_vals)
         n_fields = len(field_plan)
         for i in range(n_fields, n_values):
@@ -2724,10 +2770,17 @@ class DictCBORSerializable(CBORSerializable):
         Raises:
             DeserializeException: When the object could not be restored from primitives.
         """
+        items: Iterable[typing.Tuple[Any, Any]]
         if type(value) is DuplicateKeyMap:
+            pairs = cast(DuplicateKeyMap, value).pairs
             value = cls._resolve_duplicate_keys(cast(DuplicateKeyMap, value))
+            # Haskell decodes every pair before ``Map.fromList`` keeps the last
+            # entry of a key, so the entries it drops must decode too.
+            items = pairs if decoding_cbor() else value.items()
+        else:
+            items = value.items()
         restored = cls()
-        for k, v in value.items():
+        for k, v in items:
             k = (
                 cls.KEY_TYPE.from_primitive(k)  # type: ignore
                 if isclass(cls.KEY_TYPE) and issubclass(cls.KEY_TYPE, CBORSerializable)
@@ -2830,6 +2883,26 @@ class OrderedSet(Generic[T], CBORSerializable):
         key = self._dedup_key(item)
         if key in self._dict:
             return
+        self._list.append(item)
+        self._dict[key] = len(self._list) - 1
+
+    # Namespaces the key of an element that equals an earlier one by value but has
+    # other original bytes (see ``_append_by_original_bytes``).
+    _BYTES_KEY = object()
+
+    def _append_by_original_bytes(self, item: T, raw: bytes) -> None:
+        """Append a decoded element that keeps its original bytes ``raw``, as a set
+        Haskell keys by a hash of those bytes (``TxDats``, the witness set's native
+        scripts): an element equal by value to an earlier one but encoded otherwise
+        (a definite and an indefinite array, say) is another element."""
+        key = self._dedup_key(item)
+        index = self._dict.get(key)
+        if index is not None:
+            if original_cbor(self._list[index]) == raw:
+                return
+            key = (self._BYTES_KEY, raw)
+            if key in self._dict:
+                return
         self._list.append(item)
         self._dict[key] = len(self._list) - 1
 
@@ -3069,6 +3142,7 @@ def attach_element_memos(
     decode_one: Callable[[bytes], Any],
     own_decode: bool = False,
     spans: Optional[CBORSpans] = None,
+    by_original_bytes: bool = False,
 ) -> None:
     """Give each element of a decoded collection the original bytes of its item.
 
@@ -3076,9 +3150,28 @@ def attach_element_memos(
     item as the collection's decoder did. When an ``OrderedSet`` dropped duplicates,
     each element is matched to the first item it was decoded from. With
     ``own_decode``, ``decode_one`` is also what rebuilds an element from its bytes
-    (otherwise the element's own ``from_cbor``).
+    (otherwise the element's own ``from_cbor``). With ``by_original_bytes``, an
+    ``OrderedSet`` is one Haskell keys by a hash of each element's bytes: it is
+    rebuilt so that items equal by value but encoded otherwise stay apart.
     """
     elements = list(container)
+    if (
+        by_original_bytes
+        and isinstance(container, OrderedSet)
+        and len(elements) != len(item_spans)
+    ):
+        raws = [data[start:end] for start, end in item_spans]
+        if len(set(raws)) > len(elements):
+            container._list = []
+            container._dict = {}
+            for (start, end), raw in zip(item_spans, raws):
+                element = decode_one(raw)
+                if own_decode:
+                    set_memo(element, data, start, end, decode_one)
+                elif isinstance(element, CBORSerializable):
+                    element._attach_cbor_memo(data, start, end, spans)
+                container._append_by_original_bytes(element, raw)
+            return
     if len(elements) == len(item_spans):
         pairs: Iterable[typing.Tuple[Any, typing.Tuple[int, int]]] = zip(
             elements, item_spans
@@ -3137,14 +3230,37 @@ class CodedSerializable(ArrayCBORSerializable):
 
     _CODE: int = field(init=False)
 
+    _HASKELL_SUM: ClassVar[Optional[str]] = None
+    """The name of the sum type in Haskell, for the size errors of
+    ``decodeRecordSum``; the class name when not set."""
+
     @classmethod
-    @limit_primitive_type(list, tuple)
+    def _haskell_sum_name(cls) -> str:
+        return cls._HASKELL_SUM or cls.__name__
+
+    @classmethod
+    @limit_primitive_type(list, tuple, IndefiniteList)
     def from_primitive(
-        cls: Type[CodedSerializable], values: Union[list, tuple]
+        cls: Type[CodedSerializable], values: Union[list, tuple, IndefiniteList]
     ) -> CodedSerializable:
         if not values or check_tag(cls.__name__, values[0]) != cls._CODE:
             raise DeserializeException(
                 f"Invalid {cls.__name__} type {values[0] if values else None}"
             )
-        # Cast using Type[CodedSerializable] instead of cls directly
-        return cast(Type[CodedSerializable], super()).from_primitive(values[1:])
+        if not decoding_cbor():
+            # Cast using Type[CodedSerializable] instead of cls directly
+            return cast(Type[CodedSerializable], super()).from_primitive(values[1:])
+        # ``decodeRecordSum`` (cardano-ledger-binary ``Decoding/Decoder.hs:660-665``):
+        # the array, definite or indefinite, then the tag, the tag's fields, and only
+        # then the size check.
+        name = cls._haskell_sum_name()
+        low, high = _array_arity(cls)
+        n_fields = len(values) - 1
+        if n_fields < low:
+            size_mismatch(SUM, name, values, 1 + low)
+        obj = cast(Type[CodedSerializable], super()).from_primitive(
+            list(values[1 : 1 + high])
+        )
+        if n_fields > high:
+            size_mismatch(SUM, name, values, 1 + high)
+        return obj

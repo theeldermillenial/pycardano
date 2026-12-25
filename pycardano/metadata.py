@@ -7,7 +7,7 @@ from cbor2 import CBORTag
 from nacl.encoding import RawEncoder
 from nacl.hash import blake2b
 
-from pycardano._strict import decoding_protocol_version
+from pycardano._strict import RECD, decoding_cbor, decoding_protocol_version
 from pycardano.exception import DeserializeException, InvalidArgumentException
 from pycardano.hash import AUXILIARY_DATA_HASH_SIZE, AuxiliaryDataHash
 from pycardano.nativescript import NativeScript
@@ -17,6 +17,7 @@ from pycardano.serialization import (
     CBORSerializable,
     CBORSpans,
     DictCBORSerializable,
+    IndefiniteList,
     MapCBORSerializable,
     Primitive,
     _cbor_head,
@@ -176,6 +177,11 @@ class Metadata(DictCBORSerializable):
 
 @dataclass
 class ShelleyMarryMetadata(ArrayCBORSerializable):
+    # ``[metadata, [native scripts]]``: ``decode (RecD AllegraTxAuxDataRaw ..)``
+    # (cardano-ledger-allegra ``TxAuxData.hs:185-210``), a definite array of exactly
+    # two.
+    _HASKELL_DECODER = (RECD, "")
+
     metadata: Metadata
     native_scripts: Optional[List[NativeScript]] = field(
         default=None, metadata={"object_hook": list_hook(NativeScript)}
@@ -258,6 +264,11 @@ class AuxiliaryData(CBORSerializable):
     def from_primitive(
         cls: Type[AuxiliaryData], value: Primitive, type_args: Optional[tuple] = None
     ) -> AuxiliaryData:
+        if decoding_cbor() and isinstance(value, (list, tuple, IndefiniteList)):
+            # An array is the Shelley-MA form and nothing else (``peekTokenType``,
+            # cardano-ledger-allegra ``TxAuxData.hs:185-210``), so its error is the
+            # error.
+            return AuxiliaryData(ShelleyMarryMetadata.from_primitive(value))
         for t in [AlonzoMetadata, ShelleyMarryMetadata, Metadata]:
             # The schema of metadata in different eras are mutually exclusive, so we can try deserializing
             # them one by one without worrying about mismatch.
