@@ -1240,6 +1240,13 @@ def _defer_to_scan(value: Any, immutable: bool) -> Any:
 def _decode_self_describe(value: Any, immutable: bool) -> Any:
     # cbor2's built-in decoder for this tag decodes the content as immutable even
     # outside of map keys. A registered decoder receives it decoded for its position.
+    if decoding_cbor():
+        # Under ``from_cbor`` the tag stays: Haskell's decoders (cborg's, and
+        # cardano-ledger-binary's on top of them) never skip tag 55799, so every
+        # ledger field, Plutus data and metadata refuse it as any unexpected tag
+        # (``assertTag``: "Expecteg tag 30 but got tag 55799"; ``decodeWord64``:
+        # "expected word"; ``decodeBytes``: "expected bytes").
+        return CBORTag(55799, value)
     return value
 
 
@@ -1315,6 +1322,7 @@ def _loads_scan(payload: bytes, **kwargs: Any) -> Any:
     semantic_decoders.setdefault(2, decode_positive_bignum)
     semantic_decoders.setdefault(3, decode_negative_bignum)
     semantic_decoders.setdefault(30, decode_rational)
+    semantic_decoders.setdefault(55799, _decode_self_describe)
     # Duplicate keys collapse into a single entry on decode, which loses data and
     # makes the original encoding impossible to reproduce. Reject them by default.
     kwargs.setdefault("allow_duplicate_keys", False)
@@ -1449,7 +1457,7 @@ def _decode_item_with_duplicate_keys(
         return FrozenDict(pairs) if immutable else dict(pairs)
     if major == 6:
         value = _decode_item_with_duplicate_keys(data, offset, end, spans, immutable)
-        if argument == 55799:
+        if argument == 55799 and not decoding_cbor():
             return value
         if argument == 258:
             return _decode_ordered_set(value, immutable)

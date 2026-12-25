@@ -53,6 +53,7 @@ __all__ = [
     "EXPECTED_STRING",
     "DEFINITE_BYTES_UNTIL",
     "definite_bytes",
+    "definite_text",
     "plutus_data_decode",
     "word",
     "word8",
@@ -293,7 +294,8 @@ EXPECTED_BYTES = "expected bytes"
 """cborg's text for ``decodeBytes`` on anything but a definite byte string."""
 
 EXPECTED_STRING = "expected string"
-"""cborg's text for ``decodeByteArray`` on anything but a definite byte string."""
+"""cborg's text for ``decodeByteArray`` on anything but a definite byte string, and
+for ``decodeString`` on anything but a definite text string (:func:`definite_text`)."""
 
 DEFINITE_BYTES_UNTIL = 12
 """The version from which ``decodeBytes`` and ``decodeByteArray`` take indefinite
@@ -335,6 +337,28 @@ def definite_bytes(value: Any, text: str = EXPECTED_BYTES) -> Any:
         and not _DECODING_PLUTUS_DATA.get()
     ):
         raise DeserializeException(text)
+    return value
+
+
+def definite_text(value: Any) -> Any:
+    """The same version gate for text strings: ``decodeString`` (cardano-ledger-binary
+    ``Decoding/Decoder.hs:1555-1561``, behind ``DecCBOR Text``, ``DecCBOR.hs:420-422``)
+    is ``decodeStringDefOrIndef`` from version 12 on and cborg's definite-only
+    ``decodeString`` below it, which refuses an indefinite-length text string with
+    "expected string". The ledger's ``Url`` and ``DnsName`` are read this way
+    (``textDecCBOR``, cardano-ledger-core ``BaseTypes.hs:660-698``); metadata text
+    is not (``decodeStringIndefLen``, core ``Metadata.hs``) and never comes here.
+    """
+    if type(value) is str or not decoding_cbor():
+        return value
+    # Imported here: pycardano.serialization imports this module.
+    from pycardano.serialization import IndefiniteTextString
+
+    if (
+        isinstance(value, IndefiniteTextString)
+        and decoding_protocol_version() < DEFINITE_BYTES_UNTIL
+    ):
+        raise DeserializeException(EXPECTED_STRING)
     return value
 
 
@@ -662,6 +686,8 @@ def bounded_text(value: Any, what: str, limit: int = 128, limit_before_9: int = 
     """
     if not decoding_cbor():
         return value
+    # ``decCBOR @Text`` first: definite-length below version 12 (:func:`definite_text`).
+    definite_text(value)
     if not isinstance(value, str):
         raise DeserializeException(
             f"{what}: expected a text string, got {type(value).__name__}"

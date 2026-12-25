@@ -3532,14 +3532,15 @@ _S7_WITNESS_KEYS = {
 _S7_SKIP_BASES = ("genesis delegation", "mir to")
 
 
-def _s7_byte_strings(raw: bytes):
-    """``(start, end, label)`` of every definite byte string in a transaction, with
-    a readable path; map keys show as ``kN`` (uint keys) or ``key``/``value``."""
+def _s7_byte_strings(raw: bytes, string_major: int = 2):
+    """``(start, end, label)`` of every definite byte string (``string_major`` 2) or
+    text string (3) in a transaction, with a readable path; map keys show as ``kN``
+    (uint keys) or ``key``/``value``."""
     out = []
 
     def go(i: int, path: tuple) -> None:
         major, arg, j = _head(raw, i)
-        if major == 2 and arg is not None:
+        if major == string_major and arg is not None:
             out.append((i, _end(raw, i), path))
         elif major == 6:
             go(j, path + (f"#{arg}",))
@@ -3589,6 +3590,18 @@ def stage7_bytes_vectors(accepted: list) -> dict:
     for name, raw, (era, pv) in accepted:
         if any(skip in name for skip in _S7_SKIP_BASES):
             continue
+        # Text strings too (review of M7.1.4d): ``decodeString`` has the same gate
+        # (``Decoding/Decoder.hs:1555-1561``), so the ``Url`` and ``DnsName`` fields
+        # refuse an indefinite one with "expected string" below version 12; metadata
+        # text takes it. One chunk, so no chunk splits a UTF-8 character.
+        for start, end, path in _s7_byte_strings(raw, 3):
+            label = _s7_label(path)
+            if ("text", era, label) in seen:
+                continue
+            seen.add(("text", era, label))
+            chunk = raw[start:end]
+            mutant = raw[:start] + b"\x7f" + chunk + b"\xff" + raw[end:]
+            V[f"s7 indefinite text at {era} {label}"] = (mutant, (era, pv))
         for start, end, path in _s7_byte_strings(raw):
             _, _, body_start = _head(raw, start)
             payload = raw[body_start:end]
@@ -3721,6 +3734,35 @@ def stage7_fixed_vectors() -> dict:
         tx(body(pool_cert(margin=bignum(1)))),
         CONWAY,
     )
+    # The self-describe tag 55799 (review of M7.1.4d). cborg never skips it, so every
+    # ledger decoder sees an unexpected tag: ``assertTag 30`` "Expecteg tag 30 but got
+    # tag 55799", ``decodeInteger`` "expected integer", ``decodeListLenOrIndef``
+    # "expected list len or indef", ``decodeWord64`` "expected word",
+    # ``decodeBytes`` "expected bytes".
+    sd = lambda x: tag(55799, x)  # noqa: E731
+    ratio12 = arr(uint(1), uint(2))
+    V["s7 self-describe around a rational element"] = (
+        tx(body(pool_cert(margin=tag(30, arr(sd(uint(1)), uint(2)))))),
+        CONWAY,
+    )
+    V["s7 self-describe around a rational"] = (
+        tx(body(pool_cert(margin=sd(tag(30, ratio12))))),
+        CONWAY,
+    )
+    V["s7 self-describe around a rational's array"] = (
+        tx(body(pool_cert(margin=tag(30, sd(ratio12))))),
+        CONWAY,
+    )
+    V["s7 self-describe around the fee"] = (tx(body(fee=sd(uint(200_000)))), CONWAY)
+    V["s7 self-describe around a tx id"] = (
+        tx(body(inputs=set258(arr(sd(bs(TXID)), uint(0))))),
+        CONWAY,
+    )
+    V["s7 self-describe around the outputs"] = (
+        tx(body(outputs=sd(arr(out())))),
+        CONWAY,
+    )
+    V["s7 self-describe around the transaction"] = (sd(tx()), CONWAY)
     return V
 
 

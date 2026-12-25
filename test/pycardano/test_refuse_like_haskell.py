@@ -37,10 +37,17 @@ from pycardano._strict import (
     decode_context,
     decode_rational,
     definite_bytes,
+    definite_text,
+    url,
 )
 from pycardano.exception import DeserializeException
 from pycardano.plutus import PlutusData
-from pycardano.serialization import IndefiniteByteString, _loads_scan, loads
+from pycardano.serialization import (
+    IndefiniteByteString,
+    IndefiniteTextString,
+    _loads_scan,
+    loads,
+)
 from pycardano.transaction import AssetName
 
 from .test_address_error_text import _TX_FAILURE, read_haskell_string
@@ -77,6 +84,11 @@ def test_stage7_rows_recorded():
     assert len([v for v in STAGE7 if v["name"].startswith("s7 indefinite")]) >= 130
     assert any(v["haskell_ok"] for v in STAGE7 if "plutus data" in v["name"])
     assert any(v["haskell_ok"] for v in STAGE7 if "metadata" in v["name"])
+    # Text strings: ``Url`` and ``DnsName`` refuse an indefinite one, metadata text
+    # takes it.
+    text_rows = [v for v in STAGE7 if v["name"].startswith("s7 indefinite text")]
+    assert any(not v["haskell_ok"] for v in text_rows)
+    assert any(v["haskell_ok"] and "aux data" in v["name"] for v in text_rows)
 
 
 # Inside a script reference (tag 24) Haskell decodes the script with
@@ -85,8 +97,42 @@ def test_stage7_rows_recorded():
 _NESTED_SCRIPT = 'Script: DecoderErrorDeserialiseFailure "Script" (DeserialiseFailure '
 
 
+# Tag 55799 outside of a rational: pycardano now keeps the tag under ``from_cbor``,
+# so the field refuses it as it refuses any unexpected tag, with that field's own
+# text (and, around the outputs, a TypeError), not cborg's. Verdict only here; the
+# verdicts are checked in test_haskell_oracle_conway.py.
+_UNEXPECTED_TAG_TEXT = {
+    "s7 self-describe around the fee",
+    "s7 self-describe around a tx id",
+    "s7 self-describe around the outputs",
+    "s7 self-describe around the transaction",
+}
+
+
+def test_self_describe_rows_recorded():
+    names = {v["name"] for v in STAGE7 if not v["haskell_ok"]}
+    assert _UNEXPECTED_TAG_TEXT <= names
+    assert len([n for n in names if n.startswith("s7 self-describe")]) == 7
+
+
 @pytest.mark.parametrize(
-    "vector", [v for v in STAGE7 if not v["haskell_ok"]], ids=lambda v: v["name"]
+    "vector",
+    [v for v in STAGE7 if v["name"] in _UNEXPECTED_TAG_TEXT],
+    ids=lambda v: v["name"],
+)
+def test_stage7_self_describe_refused(vector):
+    with pytest.raises(Exception):
+        _decode(vector)
+
+
+@pytest.mark.parametrize(
+    "vector",
+    [
+        v
+        for v in STAGE7
+        if not v["haskell_ok"] and v["name"] not in _UNEXPECTED_TAG_TEXT
+    ],
+    ids=lambda v: v["name"],
 )
 def test_stage7_error_text_matches_haskell(vector):
     with pytest.raises(DeserializeException) as exc:
@@ -138,6 +184,25 @@ def test_gate_passes_definite_and_other_values():
         assert definite_bytes(b"ab") == b"ab"
         assert definite_bytes(123) == 123
         assert definite_bytes(None) is None
+
+
+def test_text_gate_refuses_below_version_12_on_the_decode_path():
+    # ``decodeString`` (``Decoding/Decoder.hs:1555-1561``) has the same gate as
+    # ``decodeBytes``: cborg's definite-only ``decodeString`` below version 12.
+    value = IndefiniteTextString("https://a", (1, 8))
+    for version in (2, 9, 11):
+        with decode_context(version):
+            with pytest.raises(DeserializeException, match="^expected string$"):
+                url(value)
+            assert definite_text("https://a") == "https://a"
+    with decode_context(11):
+        token = _strict._DECODE_PROTOCOL_VERSION.set(12)
+        try:
+            assert url(value) == "https://a"
+        finally:
+            _strict._DECODE_PROTOCOL_VERSION.reset(token)
+    # Outside of a CBOR decode, an IndefiniteTextString is just a str.
+    assert definite_text(value) == "https://a"
 
 
 @dataclass
