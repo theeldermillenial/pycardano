@@ -440,11 +440,29 @@ def _check_quantities(
         for _, asset in _map_pairs(value):
             for _, quantity in _map_pairs(asset):
                 check(quantity, what)
+        # ``decodeMultiAsset`` checks the size of the (pruned) result last, after
+        # every entry has decoded (cardano-ledger-mary ``Value.hs:331-341``).
+        if not _is_multi_asset_small_enough(multi_asset):
+            raise DeserializeException("MultiAsset is too big to compact")
     else:
         for asset in multi_asset.values():
             for quantity in asset.values():
                 check(quantity, what)
     return multi_asset
+
+
+def _is_multi_asset_small_enough(multi_asset: MultiAsset) -> bool:
+    """Whether ``multi_asset`` fits the compact representation's ``Word16`` offsets.
+
+    ``isMultiAssetSmallEnough`` (cardano-ledger-mary ``Value.hs:743-745``): with ``n``
+    assets and ``p`` policy ids, ``44 * n + 28 * p <= 65535`` (each asset takes a
+    ``Word64`` quantity, two ``Word16`` offsets and at most 32 name bytes; each
+    policy id 28 bytes). ``decodeMultiAsset`` fails with "MultiAsset is too big to
+    compact" otherwise, for output values and the mint field alike, at every
+    protocol version.
+    """
+    n = sum(len(asset) for asset in multi_asset.values())
+    return 44 * n + 28 * len(multi_asset) <= 65535
 
 
 def _decode_output_multi_asset(value: Any) -> MultiAsset:
@@ -549,6 +567,12 @@ class _Script(ArrayCBORSerializable):
             raise DeserializeException(f"Invalid script type {version}")
         # ``PlutusBinary`` is a ``ShortByteString`` (``Plutus/Language.hs:251``).
         script = check_bytes("Script", values[1], text=EXPECTED_STRING)
+        if version == 3 and decoding_cbor() and decoding_protocol_version() < 9:
+            # A reference script is decoded with the era's ``mkPlutusScript`` after its
+            # bytes (``decodePlutusScript``, cardano-ledger-alonzo ``Scripts.hs:728-756``);
+            # Babbage's refuses PlutusV3 (cardano-ledger-babbage ``Scripts.hs:65-69``).
+            # Babbage decodes at 7, Conway at 9, so the version stands for the era.
+            raise DeserializeException("PlutusV3 isn't supported in the Babbage era")
         return cls(PlutusScript.from_version(version, script))
 
 
