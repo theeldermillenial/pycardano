@@ -33,7 +33,7 @@ from pycardano._strict import (
 )
 from pycardano.address import Address
 from pycardano.cbor import FrozenDict
-from pycardano.certificate import Certificate
+from pycardano.certificate import Certificate, check_mir_deltas
 from pycardano.exception import DeserializeException, InvalidDataException
 from pycardano.governance import ProposalProcedure, VotingProcedures
 from pycardano.hash import (
@@ -77,7 +77,7 @@ from pycardano.serialization import (
     set_memo,
 )
 from pycardano.types import typechecked
-from pycardano.update import Update
+from pycardano.update import Update, check_update_integers
 from pycardano.witness import TransactionWitnessSet
 
 __all__ = [
@@ -1160,6 +1160,14 @@ class TransactionBody(MapCBORSerializable):
                     set_memo(output, data, s, e)
             elif key == 16 and self.collateral_return is not None:
                 set_memo(self.collateral_return, data, value_start, value_end)
+            elif key == 4 and decoding_protocol_version() < 9:
+                # A MIR ``DeltaCoin`` is ``decodeInteger``, which refuses bignum
+                # encodings the decoded value no longer shows (tags 5 and 6 are
+                # refused from version 9).
+                check_mir_deltas(data, spans, value_start)
+            elif key == 6 and self.update is not None:
+                # The same for the integers of the proposals' rationals.
+                check_update_integers(data, spans, value_start)
 
     def validate(self):
         if (

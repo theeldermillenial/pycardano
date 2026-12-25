@@ -3522,6 +3522,25 @@ def stage7_vectors() -> dict:
         "delta 2^70": arr(uint(0), mp((CRED, bignum(1 << 70)))),
         "delta -2^64 - 1": arr(uint(0), mp((CRED, tag(3, bs(b"\x01" + bytes(8)))))),
         "delta as text": arr(uint(0), mp((CRED, text("1")))),
+        # ``decodeInteger`` takes a bignum only with the one-byte tag head (0xc2,
+        # 0xc3) around a definite byte string; the length head may be any width.
+        "delta bignum small": arr(uint(0), mp((CRED, tag(2, bs(b"\x05"))))),
+        "delta bignum length head 0x58": arr(uint(0), mp((CRED, b"\xc2\x58\x01\x05"))),
+        "delta bignum tag head 0xd8": arr(
+            uint(0), mp((CRED, b"\xd8\x02" + bs(b"\x05")))
+        ),
+        "delta bignum tag head 0xd9": arr(
+            uint(0), mp((CRED, b"\xd9\x00\x02" + bs(b"\x01" + bytes(8))))
+        ),
+        "delta negative bignum tag head 0xd8": arr(
+            uint(0), mp((CRED, b"\xd8\x03" + bs(b"\x05")))
+        ),
+        "delta bignum indefinite bytes": arr(
+            uint(0), mp((CRED, tag(2, indef_bytes(b"\x01", bytes(8)))))
+        ),
+        "delta negative bignum indefinite bytes": arr(
+            uint(0), mp((CRED, tag(3, indef_bytes(b"\x05"))))
+        ),
         "script credential": arr(uint(1), mp((arr(uint(1), bs(PKH)), uint(7)))),
         "two accounts": arr(
             uint(0),
@@ -3675,6 +3694,15 @@ def stage7_vectors() -> dict:
         "tau 0/1": (11, ratio(uint(0), uint(1))),
         "rho indef": (10, tag(30, indef(uint(1), uint(2)))),
         "rho three elements": (10, tag(30, arr(uint(1), uint(2), uint(3)))),
+        "rho bignum small": (10, tag(30, arr(tag(2, bs(b"\x01")), uint(2)))),
+        "rho bignum tag head 0xd8": (
+            10,
+            tag(30, arr(b"\xd8\x02" + bs(b"\x01"), uint(2))),
+        ),
+        "a0 bignum indefinite bytes": (
+            9,
+            tag(30, arr(uint(1), tag(2, indef_bytes(b"\x02")))),
+        ),
         "min pool cost 2^64": (16, BIG_2_64),
         "protocol version minor 2^32": (14, arr(uint(2), uint(1 << 32))),
         "protocol version indef": (14, indef(uint(2), uint(0))),
@@ -3772,6 +3800,10 @@ def stage7_vectors() -> dict:
             arr(ratio(uint(3), uint(2)), ratio(uint(2), uint(1))),
         ),
         "prices negative": (19, arr(ratio(nint(-1), uint(2)), S6_RATIO)),
+        "prices bignum tag head 0xd8": (
+            19,
+            arr(S6_RATIO, tag(30, arr(uint(1), b"\xd8\x02" + bs(b"\x02")))),
+        ),
         "max tx ex units indef": (20, indef(uint(1), uint(1))),
         "max tx ex units short": (20, arr(uint(1))),
         "max tx ex units 2^64": (20, arr(BIG_2_64, uint(1))),

@@ -28,6 +28,7 @@ from pycardano._strict import (
 from pycardano.exception import DeserializeException
 
 __all__ = [
+    "check_cborg_integer",
     "indefinite_bytes",
     "bounded_ratio",
     "cborg_hash",
@@ -81,6 +82,25 @@ def cborg_integer(value: Any) -> int:
         return int(value)
     if not decoding_cbor():
         return value
+    raise DeserializeException("expected integer")
+
+
+def check_cborg_integer(data: bytes, offset: int) -> None:
+    """``decodeInteger`` over the encoded item at ``data[offset]``, for what the
+    decoded value cannot show: cborg reads a bignum as an ``Integer`` only when its
+    tag head is the single byte 0xc2 or 0xc3 and the tag holds a definite-length byte
+    string (cborg ``Codec.CBOR.Read``, ``TypeInteger``). A tag 2 or 3 written with a
+    longer head (0xd8 0x02, ...), or around an indefinite byte string, is refused with
+    "expected integer", whatever its value. Recorded from the Haskell ledger in the
+    ``s7 mir delta bignum ...`` and ``s7 update ... bignum ...`` rows. Integers of
+    major types 0 and 1 pass, however their argument is written; anything else was
+    refused when the value decoded."""
+    initial = data[offset]
+    if initial >> 5 in (0, 1):
+        return
+    if initial in (0xC2, 0xC3) and data[offset + 1] >> 5 == 2:
+        if data[offset + 1] & 31 != 31:
+            return
     raise DeserializeException("expected integer")
 
 

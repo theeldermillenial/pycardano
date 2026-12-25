@@ -238,6 +238,22 @@ def test_mir_deltas_are_integers_of_any_size():
         assert list(cert.move_instantaneous_rewards.rewards.values()) == [delta]
 
 
+def test_bignums_are_read_as_decode_integer_reads_them():
+    # cborg's ``decodeInteger`` (a ``DeltaCoin``, and each side of a rational) takes
+    # a bignum only with the one-byte tag head around a definite byte string. The
+    # decoded value hides both, so the body checks its original bytes.
+    names = [n for n in ROWS if " bignum " in n and not n.startswith("s7 fuzz ")]
+    assert len(names) == 37
+    for name in names:
+        v = ROWS[name]
+        if v["haskell_ok"]:
+            _decode(v)
+            continue
+        assert _haskell_text(v) == "expected integer", name
+        with pytest.raises(DeserializeException, match="^expected integer$"):
+            _decode(v)
+
+
 def test_repeated_mir_credential_keeps_the_last_delta():
     # ``decodeMap`` below version 9: ``Map.fromList`` keeps the last entry.
     (cert,) = _row("s7 mir account repeated at shelley 2").transaction_body.certificates

@@ -20,6 +20,7 @@ from pycardano._cborg import (
     cborg_hash,
     cborg_integer,
     cborg_word,
+    check_cborg_integer,
     expect_list,
     indefinite_bytes,
     map_pairs,
@@ -61,8 +62,10 @@ from pycardano.hash import (
 )
 from pycardano.serialization import (
     ArrayCBORSerializable,
+    CBORSpans,
     CodedSerializable,
     IndefiniteList,
+    _cbor_head,
     limit_primitive_type,
 )
 
@@ -994,6 +997,25 @@ def _decode_mir_target(value: Any) -> Union[Dict[StakeCredential, int], int]:
             raise DeserializeException("expected bytes")
         rewards[key] = cborg_integer(delta)
     return rewards
+
+
+def check_mir_deltas(data: bytes, spans: CBORSpans, certificates_start: int) -> None:
+    """Check every ``DeltaCoin`` of the MIR certificates in the certificate list at
+    ``data[certificates_start]`` as cborg's ``decodeInteger`` reads it
+    (:func:`pycardano._cborg.check_cborg_integer`): a bignum must have the one-byte
+    tag head and a definite byte string, which the decoded value no longer shows.
+    Called by the transaction body over its original bytes, after the body decoded.
+    """
+    for cert_start, _ in spans.items(certificates_start):
+        cert = spans.items(cert_start)
+        if len(cert) < 2 or _cbor_head(data, cert[0][0])[:2] != (0, 6):
+            continue
+        record = spans.items(cert[1][0])
+        target = record[1][0]
+        if data[target] >> 5 != 5:
+            continue  # ``SendToOppositePotMIR``: a ``Coin``, checked on decode
+        for _, delta_start, _ in spans.entries(target):
+            check_cborg_integer(data, delta_start)
 
 
 @dataclass(repr=False)

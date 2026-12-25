@@ -40,6 +40,7 @@ from pycardano._cborg import (
     cborg_word,
     cborg_word16,
     cborg_word32,
+    check_cborg_integer,
     expect_list,
     map_pairs,
 )
@@ -62,6 +63,7 @@ from pycardano.plutus import ExecutionUnits
 from pycardano.serialization import (
     ArrayCBORSerializable,
     CBORSerializable,
+    CBORSpans,
     MapCBORSerializable,
 )
 
@@ -71,6 +73,7 @@ __all__ = [
     "Nonce",
     "ShelleyProtocolParamUpdate",
     "Update",
+    "check_update_integers",
 ]
 
 NONCE_SIZE = 32
@@ -456,3 +459,33 @@ class Update(ArrayCBORSerializable):
             for k in sorted(self.proposed_updates, key=bytes)
         }
         return [proposed, self.epoch]
+
+
+# The keys of the bounded rationals (``UnitInterval``, ``NonNegativeInterval``) and of
+# ``Prices`` (two of them), in every pre-Conway era that has them.
+_RATIONAL_KEYS = (9, 10, 11, 12)
+_PRICES_KEY = 19
+
+
+def _check_rational_integers(data: bytes, spans: CBORSpans, start: int) -> None:
+    # ``decodeRationalWithTag``: the tag, then the numerator and the denominator, each
+    # ``decodeInteger`` (cardano-ledger-binary ``Decoding/Decoder.hs``).
+    for item_start, _ in spans.items(start):
+        check_cborg_integer(data, item_start)
+
+
+def check_update_integers(data: bytes, spans: CBORSpans, update_start: int) -> None:
+    """Check the integers inside the rationals of every proposal of the ``Update``
+    at ``data[update_start]`` as cborg's ``decodeInteger`` reads them
+    (:func:`pycardano._cborg.check_cborg_integer`): a bignum must have the one-byte
+    tag head and a definite byte string, which the decoded :class:`~fractions.Fraction`
+    no longer shows. Called by the transaction body over its original bytes, after
+    the body decoded."""
+    proposals_start = spans.items(update_start)[0][0]
+    for _, ppu_start, _ in spans.entries(proposals_start):
+        for key, value_start, _ in spans.entries(ppu_start):
+            if key in _RATIONAL_KEYS:
+                _check_rational_integers(data, spans, value_start)
+            elif key == _PRICES_KEY:
+                for price_start, _ in spans.items(value_start):
+                    _check_rational_integers(data, spans, price_start)
