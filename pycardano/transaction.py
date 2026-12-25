@@ -13,6 +13,7 @@ from pprintpp import pformat
 
 from pycardano._immutable import ImmutableValue, _set
 from pycardano._strict import (
+    EXPECTED_STRING,
     RECD,
     RECORD,
     SUM,
@@ -21,6 +22,7 @@ from pycardano._strict import (
     check_tag,
     decoding_cbor,
     decoding_protocol_version,
+    definite_bytes,
     era_name,
     int64,
     invalid_key,
@@ -188,6 +190,9 @@ class AssetName(ConstrainedBytes):
     __slots__ = ()
 
     MAX_SIZE = 32
+    # ``AssetName`` is a ``ShortByteString`` (cardano-ledger-mary ``Value.hs:108``):
+    # cborg's ``decodeByteArray``.
+    INDEFINITE_TEXT = EXPECTED_STRING
 
     def __repr__(self):
         return f"AssetName({bytes(self)})"
@@ -543,7 +548,9 @@ class _Script(ArrayCBORSerializable):
             return cls(NativeScript.from_primitive(values[1]))
         if version not in (1, 2, 3):
             raise DeserializeException(f"Invalid script type {version}")
-        return cls(PlutusScript.from_version(version, check_bytes("Script", values[1])))
+        # ``PlutusBinary`` is a ``ShortByteString`` (``Plutus/Language.hs:251``).
+        script = check_bytes("Script", values[1], text=EXPECTED_STRING)
+        return cls(PlutusScript.from_version(version, script))
 
 
 @dataclass(repr=False)
@@ -899,6 +906,12 @@ def _decode_update(value: Any) -> Any:
         if not isinstance(value, (list, tuple, IndefiniteList)):
             raise DeserializeException("expected list len or indef")
         recd(value, 2)
+        proposals = value[0]
+        if isinstance(proposals, (dict, FrozenDict)):
+            # The proposals are keyed by genesis key hashes (``KeyHash GenesisRole``,
+            # decoded with ``decodeBytes``): definite-length byte strings.
+            for key in proposals:
+                definite_bytes(key)
         word64(value[1], "EpochNo")
     return value
 

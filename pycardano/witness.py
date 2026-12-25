@@ -9,6 +9,7 @@ from typing import Any, List, Optional, Type, Union
 from pprintpp import pformat
 
 from pycardano._strict import (
+    EXPECTED_STRING,
     RECORD,
     InvalidByteSizeException,
     check_arity,
@@ -188,18 +189,27 @@ class BootstrapWitness(ArrayCBORSerializable):
             check_arity("BootstrapWitness", values, 4)
         elif len(values) < 4:
             size_mismatch(RECORD, "BootstrapWitness", values, 4)
-        chain_code = check_bytes("BootstrapWitness chain code", values[2])
+        # Fields in Haskell's order, so the first bad one names the failure.
+        vkey = VerificationKey.from_primitive(
+            check_bytes("BootstrapWitness vkey", values[0], ED25519_VKEY_SIZE)
+        )
+        signature = check_bytes(
+            "BootstrapWitness signature", values[1], ED25519_SIGNATURE_SIZE
+        )
+        # ``ChainCode`` and the attributes are ``ByteArray``s (cardano-ledger-core
+        # ``Keys/Bootstrap.hs:74-91``): cborg's ``decodeByteArray``.
+        chain_code = check_bytes(
+            "BootstrapWitness chain code", values[2], text=EXPECTED_STRING
+        )
         if decoding_cbor() and decoding_protocol_version() >= 12:
             check_bytes("BootstrapWitness chain code", chain_code, 32)
         witness = cls(
-            vkey=VerificationKey.from_primitive(
-                check_bytes("BootstrapWitness vkey", values[0], ED25519_VKEY_SIZE)
-            ),
-            signature=check_bytes(
-                "BootstrapWitness signature", values[1], ED25519_SIGNATURE_SIZE
-            ),
+            vkey=vkey,
+            signature=signature,
             chain_code=chain_code,
-            attributes=check_bytes("BootstrapWitness attributes", values[3]),
+            attributes=check_bytes(
+                "BootstrapWitness attributes", values[3], text=EXPECTED_STRING
+            ),
         )
         if decoding_cbor():
             size_mismatch(RECORD, "BootstrapWitness", values, 4)

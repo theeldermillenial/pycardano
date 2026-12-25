@@ -20,7 +20,13 @@ from cbor2 import CBORTag
 from typing_extensions import override
 
 from pycardano._byron_address import BYRON_ADDRESS_HEADER, decode_byron_address_cbor
-from pycardano._strict import decoding_cbor, decoding_protocol_version, show_header
+from pycardano._strict import (
+    EXPECTED_STRING,
+    decoding_cbor,
+    decoding_protocol_version,
+    definite_bytes,
+    show_header,
+)
 from pycardano.crypto.bech32 import decode, encode
 from pycardano.exception import (
     DecodingException,
@@ -31,7 +37,6 @@ from pycardano.hash import VERIFICATION_KEY_HASH_SIZE, ScriptHash, VerificationK
 from pycardano.network import Network
 from pycardano.serialization import (
     CBORSerializable,
-    IndefiniteByteString,
     _ShapeMismatch,
     dumps,
     limit_primitive_type,
@@ -232,8 +237,8 @@ def _cbor_address_item(func):
         if decoding_cbor():
             if not isinstance(value, (bytes, str)):
                 raise _ShapeMismatch("expected string")
-            if isinstance(value, IndefiniteByteString):
-                raise DeserializeException("expected string")
+            # The version gate of ``decodeByteArray`` (``definite_bytes``).
+            definite_bytes(value, EXPECTED_STRING)
         return func(cls, value)
 
     return wrapper

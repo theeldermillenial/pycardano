@@ -10,6 +10,7 @@ from nacl.hash import blake2b
 from nacl.public import PrivateKey
 from nacl.signing import SigningKey as NACLSigningKey
 
+from pycardano._strict import definite_bytes
 from pycardano.crypto.bip32 import BIP32ED25519PrivateKey, HDWallet
 from pycardano.exception import InvalidKeyTypeException
 from pycardano.hash import VERIFICATION_KEY_HASH_SIZE, VerificationKeyHash
@@ -71,7 +72,9 @@ class Key(CBORSerializable):
     @classmethod
     @limit_primitive_type(bytes)
     def from_primitive(cls: Type["Key"], value: bytes) -> Key:
-        return cls(value)
+        # ``VerKeyDSIGN`` and the other keys are ``decodeFixedSized``, built on
+        # ``decodeBytes``: definite-length below version 12.
+        return cls(definite_bytes(value))
 
     def to_json(self, **kwargs) -> str:  # type: ignore
         """Serialize the key to JSON.

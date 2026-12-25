@@ -17,13 +17,16 @@ from nacl.hash import blake2b
 from typeguard import typechecked, typeguard_ignore
 
 from pycardano._strict import (
+    EXPECTED_STRING,
     RECD,
     RECORD,
     check_arity,
     decoding_cbor,
     decoding_protocol_version,
+    definite_bytes,
     ex_units_word,
     is_indefinite_array,
+    plutus_data_decode,
     size_mismatch,
     word8,
     word32,
@@ -654,6 +657,13 @@ class PlutusData(ArrayCBORSerializable):
     @classmethod
     @limit_primitive_type(CBORTag)
     def from_primitive(cls: Type[PlutusData], value: CBORTag) -> PlutusData:
+        # Plutus data is decoded by plutus-core, not by ledger-binary: its byte
+        # strings may be indefinite-length at every version (``definite_bytes``).
+        with plutus_data_decode():
+            return cls._from_constr(value)
+
+    @classmethod
+    def _from_constr(cls: Type[PlutusData], value: CBORTag) -> PlutusData:
         if value.tag == 102:
             tag = value.value[0]
             if tag != cls.CONSTR_ID:
@@ -1448,6 +1458,9 @@ class PlutusScript(CBORSerializable, bytes):
     def from_primitive(
         cls: Type[PlutusScript], value: Any, type_args: Optional[tuple] = None
     ) -> PlutusScript:
+        # ``PlutusBinary`` is a ``ShortByteString`` (cardano-ledger-core
+        # ``Plutus/Language.hs:251``): cborg's ``decodeByteArray``.
+        definite_bytes(value, EXPECTED_STRING)
         if not isinstance(value, (bytes, bytearray)):
             raise DeserializeException(f"Expect bytes, got {type(value)} instead.")
         return cls(value)
