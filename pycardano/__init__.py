@@ -19,5 +19,6 @@ from .pool_params import *
 from .serialization import *
 from .transaction import *
 from .txbuilder import *
+from .update import *
 from .utils import *
 from .witness import *
