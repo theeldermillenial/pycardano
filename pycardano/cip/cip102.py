@@ -31,6 +31,8 @@ class CIP102RoyaltyTokenName(CIP67TokenName):
         data: The token name as bytes, str, or AssetName
     """
 
+    __slots__ = ()
+
     def __init__(self, data: Union[bytes, str, AssetName]):
         super().__init__(data)
 

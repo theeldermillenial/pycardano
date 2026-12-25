@@ -291,9 +291,7 @@ def _decode_margin(value: Any) -> Fraction:
 
 def _decode_pool_reward_account(value: Any) -> RewardAccountHash:
     # ``sppAccountAddress :: AccountAddress`` (``fromCborAccountAddress``).
-    return RewardAccountHash.from_primitive(
-        reward_account(value, "PoolParams reward account")
-    )
+    return RewardAccountHash.from_primitive(reward_account(value))
 
 
 _PoolOwners = Union[List[VerificationKeyHash], OrderedSet[VerificationKeyHash]]

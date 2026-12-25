@@ -11,6 +11,7 @@ from nacl.encoding import RawEncoder
 from nacl.hash import blake2b
 from pprintpp import pformat
 
+from pycardano._immutable import ImmutableValue, _set
 from pycardano._strict import (
     check_arity,
     check_bytes,
@@ -37,6 +38,9 @@ from pycardano.hash import (
     ScriptHash,
     TransactionId,
     VerificationKeyHash,
+    _hash_bytes,
+    _hash_bytes_from_primitive,
+    _typed_hash,
 )
 from pycardano.metadata import AuxiliaryData
 from pycardano.nativescript import NativeScript
@@ -85,42 +89,61 @@ _MAX_INT64 = (1 << 63) - 1
 _MIN_INT64 = -(1 << 63)
 
 
-@dataclass(repr=False, init=False, eq=False, slots=True)
-class TransactionInput(ArrayCBORSerializable):
+class TransactionInput(ImmutableValue, ArrayCBORSerializable):
     """A transaction input: ``TxIn !TxId !TxIx`` (cardano-ledger-core ``TxIn.hs``).
 
     Immutable and slotted. Equality, hashing and ordering follow Haskell's derived
-    ``Eq``/``Ord``: by transaction id bytes, then by index.
+    ``Eq``/``Ord``: by transaction id bytes, then by index. The transaction id is kept
+    as exact ``bytes``; ``transaction_id`` returns a typed hash, a new but equal object
+    on every read.
     """
+
+    __slots__ = ("_txid", "index")
+
+    _txid: bytes
+    """The transaction id, as exact bytes."""
 
     transaction_id: TransactionId
 
     # TxIx is a Word16 (cardano-ledger-core BaseTypes.hs; "expected word16").
-    index: int = field(metadata={"object_hook": word_hook(word16, "TxIx")})
+    index: int
 
     def __init__(self, transaction_id: TransactionId, index: int):
-        object.__setattr__(self, "transaction_id", transaction_id)
-        object.__setattr__(self, "index", index)
+        _set(self, "_txid", _hash_bytes(TransactionId, transaction_id))
+        _set(self, "index", index)
 
-    def __setattr__(self, name, value):
-        raise AttributeError("TransactionInput is immutable")
-
-    def __delattr__(self, name):
-        raise AttributeError("TransactionInput is immutable")
+    @property  # type: ignore[no-redef]
+    def transaction_id(self) -> TransactionId:
+        return _typed_hash(TransactionId, self._txid)
 
     def __reduce__(self):
         return (self.__class__, (self.transaction_id, self.index))
 
+    @classmethod
+    @limit_primitive_type(list, tuple, IndefiniteList)
+    def from_primitive(
+        cls: Type[TransactionInput], values: Union[list, tuple, IndefiniteList]
+    ) -> TransactionInput:
+        # ``decodeRecordNamed "TxIn"``: exactly a transaction id and an index.
+        check_arity("TransactionInput", values, 2)
+        obj = object.__new__(cls)
+        _set(obj, "_txid", _hash_bytes_from_primitive(TransactionId, values[0]))
+        _set(obj, "index", word16(values[1], "TxIx"))
+        return obj
+
+    def to_shallow_primitive(self):
+        return [self._txid, self.index]
+
     def _key(self):
-        return (self.transaction_id.payload, self.index)
+        return (self._txid, self.index)
 
     def __hash__(self):
-        return hash(self._key())
+        return hash((self._txid, self.index))
 
     def __eq__(self, other):
         if not isinstance(other, TransactionInput):
             return NotImplemented
-        return self._key() == other._key()
+        return self._txid == other._txid and self.index == other.index
 
     def __lt__(self, other):
         if not isinstance(other, TransactionInput):
@@ -143,14 +166,16 @@ class TransactionInput(ArrayCBORSerializable):
         return self._key() >= other._key()
 
     def __repr__(self):
-        return f"TransactionInput({self.transaction_id}#{self.index})"
+        return f"TransactionInput({self._txid.hex()}#{self.index})"
 
 
 class AssetName(ConstrainedBytes):
+    __slots__ = ()
+
     MAX_SIZE = 32
 
     def __repr__(self):
-        return f"AssetName({self.payload})"
+        return f"AssetName({bytes(self)})"
 
 
 @typechecked
@@ -741,12 +766,11 @@ class Withdrawals(DictCBORSerializable):
 def _decode_withdrawals(value: Any) -> Withdrawals:
     # ``Withdrawals (Map AccountAddress Coin)``: each key is a strict account address
     # (``fromCborAccountAddress``, cardano-ledger-core ``Address.hs:913-916``) and
-    # each amount a ``Word64``.
-    withdrawals = Withdrawals.from_primitive(value)
-    for account, amount in withdrawals.items():
-        reward_account(account, "Withdrawals account")
+    # each amount a ``Word64``, decoded in the map's order before the map is built.
+    for account, amount in value.items() if hasattr(value, "items") else ():
+        reward_account(account)
         word64(amount, "Withdrawal amount")
-    return withdrawals
+    return Withdrawals.from_primitive(value)
 
 
 def _decode_update(value: Any) -> Any:

@@ -1,13 +1,13 @@
 [project]
 name = "pycardano"
-version = "0.19.2"
+version = "0.20.0"
 description = "A Cardano library in Python"
 requires-python = ">=3.10"
 dynamic = ["dependencies"]
 
 [tool.poetry]
 name = "pycardano"
-version = "0.19.2"
+version = "0.20.0"
 classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",

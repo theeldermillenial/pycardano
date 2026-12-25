@@ -27,6 +27,8 @@ class CIP68TokenName(CIP67TokenName):
         data: The token name as bytes, str, or AssetName
     """
 
+    __slots__ = ()
+
     @property
     def reference_token(self) -> "CIP68ReferenceNFTName":
         ref_token = self.payload.hex()[0] + "00643b" + self.payload.hex()[7:]
@@ -37,6 +39,8 @@ class CIP68TokenName(CIP67TokenName):
 class CIP68ReferenceNFTName(CIP68TokenName):
     """Validates that an asset name has the 100 label for reference NFTs."""
 
+    __slots__ = ()
+
     def __init__(self, data: Union[bytes, str, AssetName]):
         super().__init__(data)
 
@@ -46,6 +50,8 @@ class CIP68ReferenceNFTName(CIP68TokenName):
 
 class CIP68UserNFTName(CIP68TokenName):
     """Validates that an asset name has the 222 label for NFTs."""
+
+    __slots__ = ()
 
     def __init__(self, data: Union[bytes, str, AssetName]):
         super().__init__(data)
@@ -77,6 +83,8 @@ class CIP68UserNFTMetadata(TypedDict, total=False):
 class CIP68UserFTName(CIP68TokenName):
     """Validates that an asset name has the 333 label for FTs."""
 
+    __slots__ = ()
+
     def __init__(self, data: Union[bytes, str, AssetName]):
         super().__init__(data)
 
@@ -95,6 +103,8 @@ class CIP68UserFTMetadata(TypedDict, total=False):
 
 class CIP68UserRFTName(CIP68TokenName):
     """Validates that an asset name has the 444 label for RFTs."""
+
+    __slots__ = ()
 
     def __init__(self, data: Union[bytes, str, AssetName]):
         super().__init__(data)

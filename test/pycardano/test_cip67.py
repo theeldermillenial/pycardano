@@ -30,7 +30,9 @@ from pycardano.transaction import Asset, AssetName, MultiAsset, Value
             id="invalid_checksum",
         ),
         pytest.param(
-            ("000643b", None),  # Too short
+            # Too short. Three bytes: an asset name is bytes, so the hex has an even
+            # length.
+            ("000643", None),
             marks=pytest.mark.xfail(raises=(InvalidCIP67Token, IndexError)),
             id="too_short",
         ),
@@ -43,7 +45,8 @@ def test_cip67_token_name_format(token_data):
         "00000000000000000000000000000000000000000000000000000000"
     )
     asset = Asset()
-    asset[AssetName(token_str)] = 1
+    # An asset name is a byte string: AssetName refuses a str.
+    asset[AssetName(bytes.fromhex(token_str))] = 1
     multi_asset = MultiAsset()
     multi_asset[policy] = asset
     value = Value(0, multi_asset)

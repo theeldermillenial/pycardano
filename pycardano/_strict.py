@@ -53,6 +53,7 @@ __all__ = [
     "url",
     "dns_name",
     "reward_account",
+    "show_header",
 ]
 
 WORD8_MAX = (1 << 8) - 1
@@ -374,33 +375,50 @@ def dns_name(value: Any, what: str = "DnsName") -> Any:
 ACCOUNT_ADDRESS_SIZE = 29
 
 
-def reward_account(value: Any, what: str = "AccountAddress") -> Any:
+def _is_indefinite(value: bytes) -> bool:
+    # Imported here: pycardano.serialization imports this module.
+    from pycardano.serialization import IndefiniteByteString
+
+    return isinstance(value, IndefiniteByteString)
+
+
+def show_header(header: int) -> str:
+    """``show`` of an address ``Header`` (cardano-ledger-core ``Address.hs:543-544``):
+    ``"0b"`` and the binary digits, without leading zeros (``showIntAtBase 2``)."""
+    return f"0b{header:b}"
+
+
+def reward_account(value: Any) -> Any:
     """The bytes of an account (reward) address, checked as Haskell decodes them.
 
-    ``decodeAccountAddressT`` (cardano-ledger-core ``Address.hs:930-955``): the header
+    ``decodeAccountAddressT`` (cardano-ledger-core ``Address.hs:938-955``): the header
     must be ``0b111x000x`` (``header .&. 0b11101110 == 0b11100000``), a 28-byte key
     or script hash follows, and nothing may be left over. Used for withdrawals, pool
-    reward accounts, proposal return accounts and treasury withdrawals.
+    reward accounts, proposal return accounts and treasury withdrawals. The error
+    texts are Haskell's (``guardLength``, ``decodeHash``, ``ensureBufIsConsumed``);
+    a value that is not a definite-length byte string fails as cborg's
+    ``decodeByteArray`` does.
     """
     if not decoding_cbor():
         return value
-    if not isinstance(value, bytes):
-        raise DeserializeException(
-            f"{what}: expected bytes, got {type(value).__name__}"
-        )
+    # ``decCBOR @ShortByteString`` is cborg's ``decodeByteArray``: a definite-length
+    # byte string. An indefinite-length one arrives as an ``IndefiniteByteString``.
+    if not isinstance(value, bytes) or _is_indefinite(value):
+        raise DeserializeException("expected string")
     if not value:
-        raise DeserializeException(f"{what}: Decoding Header: Not enough bytes")
+        raise DeserializeException("Decoding Header: Not enough bytes for decoding")
     if value[0] & 0b11101110 != 0b11100000:
         raise DeserializeException(
-            f"{what}: Invalid header for the account address: {value[0]:#010b}"
+            f"Invalid header for the account address: {show_header(value[0])}"
         )
     if len(value) < ACCOUNT_ADDRESS_SIZE:
         raise DeserializeException(
-            f"{what}: Decoding Hash: Not enough bytes supplied: {len(value) - 1}"
+            f"Decoding Hash: Not enough bytes supplied: {len(value) - 1}. "
+            f"Expected: {ACCOUNT_ADDRESS_SIZE - 1}"
         )
     if len(value) > ACCOUNT_ADDRESS_SIZE:
         raise DeserializeException(
-            f"{what}: Decoding AccountAddress: Left over bytes: "
+            f"Decoding AccountAddress: Left over bytes: "
             f"{len(value) - ACCOUNT_ADDRESS_SIZE}"
         )
     return value
