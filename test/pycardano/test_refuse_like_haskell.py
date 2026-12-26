@@ -26,6 +26,7 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
+from cbor2 import CBORTag
 
 from pycardano import Transaction, TransactionId, VerificationKeyHash, _strict
 from pycardano._strict import (
@@ -311,3 +312,27 @@ def test_bignum_with_indefinite_bytes_on_both_routes():
         assert value == 1 and type(value) is IndefiniteBigNum
     assert type(loads(bytes.fromhex("c24101"))) is BigNum
     assert loads(bytes.fromhex("d81e9f0102ff")) == Fraction(1, 2)
+
+
+# A minimal Conway transaction: one input, one output, fee 1.
+_TXIN = "825820" + "00" * 32 + "00"
+_OUT = "82581d60" + "00" * 28 + "01"
+
+
+def _tx(inputs_hex: str) -> bytes:
+    return bytes.fromhex("84a300" + inputs_hex + "0181" + _OUT + "0201a0f5f6")
+
+
+@pytest.mark.parametrize("tag_head", ["d819", "d81c", "d81d", "d90100"])
+def test_reference_tags_stay_tags_on_both_routes(tag_head):
+    # cbor2 resolves 25, 28, 29 and 256 (shared values, string references) and hands
+    # back the value without its tag; cborg knows none of them, so a ledger decoder
+    # meets a tag it does not expect. The 11.2.4 node refuses ``256(258([...]))`` as
+    # inputs with "Expecteg tag 258 but got tag 256" (VNODE-526's oracle rows).
+    raw = bytes.fromhex(tag_head + "8101")
+    for decode in (loads, _loads_scan):
+        value = decode(raw)
+        assert isinstance(value, CBORTag) and value.tag == int(tag_head[2:], 16)
+    with pytest.raises(DeserializeException):
+        Transaction.from_cbor(_tx(tag_head + "d9010281" + _TXIN), protocol_version=9)
+    assert Transaction.from_cbor(_tx("d9010281" + _TXIN), protocol_version=9)

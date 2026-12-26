@@ -1024,68 +1024,86 @@ def _read_argument(payload: memoryview, offset: int, subtype: int) -> tuple[int,
 
 
 def _scan_cbor(payload: memoryview, offset: int = 0) -> tuple[_CBORShape, int]:
-    initial_byte = payload[offset]
-    offset += 1
-    major_type, subtype = divmod(initial_byte, 32)
+    """The shape of the CBOR item at ``offset``, and the offset just past it.
 
-    if subtype == 31:
-        argument = None
-    else:
-        argument, offset = _read_argument(payload, offset, subtype)
+    Iterative: cborg, and with it plutus-core's ``decodeData``, has no nesting limit,
+    and the 11.2.4 node accepts Plutus data nested 15000 deep, far past Python's
+    recursion limit. The containers and tags still open are kept on a stack, innermost
+    last, as ``[major_type, argument, child_shapes, remaining]``: ``remaining`` counts
+    the child items still to come (a map's keys and values both count), and is
+    ``None`` for an indefinite-length container, which a break byte closes.
+    """
+    stack: List[list] = []
+    while True:
+        initial_byte = payload[offset]
+        offset += 1
+        major_type, subtype = divmod(initial_byte, 32)
 
-    if major_type in (0, 1, 7):
-        return _SCALAR_SHAPES[major_type], offset
+        if subtype == 31:
+            argument = None
+        else:
+            argument, offset = _read_argument(payload, offset, subtype)
 
-    if major_type in (2, 3):
-        if argument is None:
-            # Chunks of an indefinite string are always definite strings of the same
-            # major type, so their headers can be read directly.
-            chunk_lengths: List[int] = []
-            while payload[offset] != 0xFF:
-                chunk_subtype = payload[offset] % 32
+        shape: Optional[_CBORShape] = None
+        if major_type in (0, 1, 7):
+            shape = _SCALAR_SHAPES[major_type]
+        elif major_type in (2, 3):
+            if argument is None:
+                # Chunks of an indefinite string are always definite strings of the
+                # same major type, so their headers can be read directly.
+                chunk_lengths: List[int] = []
+                while payload[offset] != 0xFF:
+                    chunk_subtype = payload[offset] % 32
+                    offset += 1
+                    chunk_length, offset = _read_argument(
+                        payload, offset, chunk_subtype
+                    )
+                    chunk_lengths.append(chunk_length)
+                    offset += chunk_length
+                shape = _CBORShape(major_type, True, (), tuple(chunk_lengths))
                 offset += 1
-                chunk_length, offset = _read_argument(payload, offset, chunk_subtype)
-                chunk_lengths.append(chunk_length)
-                offset += chunk_length
-            return (
-                _CBORShape(major_type, True, (), tuple(chunk_lengths)),
-                offset + 1,
-            )
+            else:
+                shape = _SCALAR_SHAPES[major_type]
+                offset += argument
+        else:
+            if major_type == 6:
+                remaining: Optional[int] = 1
+            elif argument is None:
+                remaining = None
+            else:
+                remaining = argument if major_type == 4 else 2 * argument
+            stack.append([major_type, argument, [], remaining])
 
-        return _SCALAR_SHAPES[major_type], offset + argument
+        # Hand the item to the container it belongs to, closing every container and
+        # tag it completes.
+        while stack:
+            frame = stack[-1]
+            if shape is not None:
+                frame[2].append(shape)
+                if frame[3] is not None:
+                    frame[3] -= 1
+            if frame[3] is None:
+                # An indefinite map's break can only come before a key.
+                if (frame[0] == 5 and len(frame[2]) % 2) or payload[offset] != 0xFF:
+                    break
+                offset += 1
+            elif frame[3]:
+                break
+            stack.pop()
+            shape = _container_shape(frame)
+        else:
+            assert shape is not None
+            return shape, offset
 
+
+def _container_shape(frame: list) -> _CBORShape:
+    major_type, argument, children, _ = frame
     if major_type == 4:
-        array_children: List[_CBORShape] = []
-        if argument is None:
-            while payload[offset] != 0xFF:
-                child, offset = _scan_cbor(payload, offset)
-                array_children.append(child)
-            offset += 1
-        else:
-            for _ in range(argument):
-                child, offset = _scan_cbor(payload, offset)
-                array_children.append(child)
-
-        return _CBORShape(major_type, argument is None, tuple(array_children)), offset
-
+        return _CBORShape(major_type, argument is None, tuple(children))
     if major_type == 5:
-        map_children: List[tuple[_CBORShape, _CBORShape]] = []
-        if argument is None:
-            while payload[offset] != 0xFF:
-                key, offset = _scan_cbor(payload, offset)
-                item, offset = _scan_cbor(payload, offset)
-                map_children.append((key, item))
-            offset += 1
-        else:
-            for _ in range(argument):
-                key, offset = _scan_cbor(payload, offset)
-                item, offset = _scan_cbor(payload, offset)
-                map_children.append((key, item))
-
-        return _CBORShape(major_type, argument is None, tuple(map_children)), offset
-
-    child, offset = _scan_cbor(payload, offset)
-    return _CBORShape(major_type, children=(child,), tag=argument), offset
+        pairs = tuple(zip(children[0::2], children[1::2]))
+        return _CBORShape(major_type, argument is None, pairs)
+    return _CBORShape(major_type, children=(children[0],), tag=argument)
 
 
 def _indefinite_bignum_shape(shape: _CBORShape) -> bool:
@@ -1118,80 +1136,127 @@ def _apply_number_shape(value: Any, shape: _CBORShape) -> Any:
     return value
 
 
-def _apply_cbor_shape(value: Any, shape: _CBORShape, immutable: bool = False) -> Any:
-    major_type = shape.major_type
-
-    if major_type in _SCALAR_MAJOR_TYPES:
-        if shape.indefinite:
-            if major_type == 2 and isinstance(value, (bytes, bytearray)):
-                return IndefiniteByteString(bytes(value), shape.chunks)
-            if major_type == 3 and isinstance(value, str):
-                return IndefiniteTextString(value, shape.chunks)
-        return value
-
-    if major_type == 4:
-        # A semantic decoder may have replaced the array with an unrelated object, so
-        # only walk into it when the decoded value still looks like the array we scanned.
-        if not isinstance(value, (list, tuple)) or len(value) != len(shape.children):
-            return value
-
-        array_items = [
-            _apply_cbor_shape(item, item_shape, immutable)
-            for item, item_shape in zip(value, shape.children)
-        ]
-        if shape.indefinite:
-            if immutable:
-                frozen_items = IndefiniteFrozenList(array_items)
-                frozen_items.freeze()
-                return frozen_items
-            return IndefiniteList(array_items)
-
-        return tuple(array_items) if immutable else array_items
-
-    if major_type == 5:
-        if not isinstance(value, (dict, FrozenDict)):
-            return value
-
-        if len(value) != len(shape.children):
-            # Entries were lost on the way in, which is what duplicate keys do: a
-            # decoded map holds one entry per distinct key, so the scanned shapes can
-            # no longer be matched to the values they came from. The keys are still
-            # correct, so hand the map back as decoded rather than guessing, which
-            # would attribute a shape to the wrong value. The representation of what
-            # is nested inside is not recoverable either way, which is why loads()
-            # rejects duplicate keys unless a caller opts in.
-            return value
-
-        paired_items = zip(value.items(), shape.children)
-        mapped_items = {
-            _apply_cbor_shape(key, key_shape, immutable=True): _apply_cbor_shape(
-                item, item_shape, immutable
-            )
-            for (key, item), (key_shape, item_shape) in paired_items
-        }
-        if shape.indefinite:
-            return (
-                IndefiniteFrozenDict(mapped_items)
-                if immutable
-                else IndefiniteDict(mapped_items)
-            )
-
-        return FrozenDict(mapped_items) if immutable else mapped_items
-
-    if major_type == 6:
-        if isinstance(value, CBORTag):
-            child = _apply_cbor_shape(value.value, shape.children[0], immutable)
-            return CBORTag(value.tag, child)
-
-        if shape.tag in (2, 3) or shape.tag == 30:
-            return _apply_number_shape(value, shape)
-        # A semantic decoder consumed the tag and returned its content directly (the
-        # self-describe tag is decoded this way). The scanned child shape describes
-        # what is left, and the guards above ignore it if the decoder returned
-        # something else entirely.
-        return _apply_cbor_shape(value, shape.children[0], immutable)
-
+def _apply_scalar_shape(value: Any, shape: _CBORShape) -> Any:
+    if shape.indefinite:
+        if shape.major_type == 2 and isinstance(value, (bytes, bytearray)):
+            return IndefiniteByteString(bytes(value), shape.chunks)
+        if shape.major_type == 3 and isinstance(value, str):
+            return IndefiniteTextString(value, shape.chunks)
     return value
+
+
+def _build_array(items: list, indefinite: bool, immutable: bool) -> Any:
+    if indefinite:
+        if immutable:
+            frozen_items = IndefiniteFrozenList(items)
+            frozen_items.freeze()
+            return frozen_items
+        return IndefiniteList(items)
+
+    return tuple(items) if immutable else items
+
+
+def _build_map(items: list, indefinite: bool, immutable: bool) -> Any:
+    # Keys and values alternate, in the order the map holds them.
+    mapped_items = dict(zip(items[0::2], items[1::2]))
+    if indefinite:
+        return (
+            IndefiniteFrozenDict(mapped_items)
+            if immutable
+            else IndefiniteDict(mapped_items)
+        )
+
+    return FrozenDict(mapped_items) if immutable else mapped_items
+
+
+# The steps of _apply_cbor_shape's walk.
+_VISIT, _BUILD_ARRAY, _BUILD_MAP, _BUILD_TAG = range(4)
+
+
+def _apply_cbor_shape(value: Any, shape: _CBORShape, immutable: bool = False) -> Any:
+    """``value`` with the representation ``shape`` records (indefinite lengths, ...).
+
+    Iterative, as :func:`_scan_cbor` is, for data nested past Python's recursion
+    limit. ``steps`` holds the work still to do, the next step last: visiting a value
+    with its shape, or building a container (or tag) from the results of the visits
+    of its children. ``results`` holds the finished values, in the order the items
+    appear in the input, until the container they belong to takes them.
+    """
+    results: List[Any] = []
+    steps: List[tuple] = [(_VISIT, value, shape, immutable)]
+    while steps:
+        step = steps.pop()
+        kind = step[0]
+
+        if kind == _BUILD_ARRAY or kind == _BUILD_MAP:
+            _, count, indefinite, immutable = step
+            start = len(results) - count
+            items = results[start:]
+            del results[start:]
+            build = _build_array if kind == _BUILD_ARRAY else _build_map
+            results.append(build(items, indefinite, immutable))
+            continue
+
+        if kind == _BUILD_TAG:
+            results.append(CBORTag(step[1], results.pop()))
+            continue
+
+        _, value, shape, immutable = step
+        major_type = shape.major_type
+
+        if major_type in _SCALAR_MAJOR_TYPES:
+            results.append(_apply_scalar_shape(value, shape))
+
+        elif major_type == 4:
+            # A semantic decoder may have replaced the array with an unrelated object,
+            # so only walk into it when the decoded value still looks like the array we
+            # scanned.
+            if not isinstance(value, (list, tuple)) or len(value) != len(
+                shape.children
+            ):
+                results.append(value)
+                continue
+            steps.append((_BUILD_ARRAY, len(value), shape.indefinite, immutable))
+            # Pushed last to first, so the first item is visited first.
+            for item, item_shape in reversed(tuple(zip(value, shape.children))):
+                steps.append((_VISIT, item, item_shape, immutable))
+
+        elif major_type == 5:
+            if not isinstance(value, (dict, FrozenDict)) or len(value) != len(
+                shape.children
+            ):
+                # Entries were lost on the way in, which is what duplicate keys do: a
+                # decoded map holds one entry per distinct key, so the scanned shapes
+                # can no longer be matched to the values they came from. The keys are
+                # still correct, so hand the map back as decoded rather than guessing,
+                # which would attribute a shape to the wrong value. The representation
+                # of what is nested inside is not recoverable either way, which is why
+                # loads() rejects duplicate keys unless a caller opts in.
+                results.append(value)
+                continue
+            steps.append((_BUILD_MAP, 2 * len(value), shape.indefinite, immutable))
+            paired_items = tuple(zip(value.items(), shape.children))
+            for (key, item), (key_shape, item_shape) in reversed(paired_items):
+                steps.append((_VISIT, item, item_shape, immutable))
+                steps.append((_VISIT, key, key_shape, True))
+
+        elif major_type == 6:
+            if isinstance(value, CBORTag):
+                steps.append((_BUILD_TAG, value.tag))
+                steps.append((_VISIT, value.value, shape.children[0], immutable))
+            elif shape.tag in (2, 3) or shape.tag == 30:
+                results.append(_apply_number_shape(value, shape))
+            else:
+                # A semantic decoder consumed the tag and returned its content directly
+                # (the self-describe tag is decoded this way). The scanned child shape
+                # describes what is left, and the guards above ignore it if the decoder
+                # returned something else entirely.
+                steps.append((_VISIT, value, shape.children[0], immutable))
+
+        else:
+            results.append(value)
+
+    return results[0]
 
 
 class _DeferToScan(Exception):
@@ -1237,6 +1302,23 @@ def _defer_to_scan(value: Any, immutable: bool) -> Any:
     raise _DeferToScan
 
 
+# cbor2 resolves these tags itself: 28 marks a value that 29 may reference again,
+# 256 opens a string-reference namespace whose strings 25 may reference. The value
+# then arrives without its tag (28, 256) or as a copy of another one (29, 25), so a
+# ledger decoder would take, say, ``256(258([...]))`` for a set. cborg knows none of
+# them and no ledger decoder skips a tag, so the 11.2.4 node refuses each one where
+# a ledger value starts (for 256 in a set, ``Expecteg tag 258 but got tag 256``).
+# Kept as plain tags, they are refused as any unexpected tag is.
+_REFERENCE_TAGS = (25, 28, 29, 256)
+
+
+def _keep_tag(tag: int) -> Callable[[Any, bool], Any]:
+    def decode(value: Any, immutable: bool) -> CBORTag:
+        return CBORTag(tag, value)
+
+    return decode
+
+
 def _decode_self_describe(value: Any, immutable: bool) -> Any:
     # cbor2's built-in decoder for this tag decodes the content as immutable even
     # outside of map keys. A registered decoder receives it decoded for its position.
@@ -1251,9 +1333,9 @@ def _decode_self_describe(value: Any, immutable: bool) -> Any:
 
 
 # Tags whose decoded value no longer mirrors the wire structure in the way the scan
-# route expects: shared references (28, 29) resolve to an object the scan does not
-# revisit, and regular expressions (35) and MIME messages (36) keep the decoded
-# string inside the result. Deferring keeps both routes identical for them.
+# route expects: regular expressions (35) and MIME messages (36) keep the decoded
+# string inside the result. Deferring keeps both routes identical for them. The
+# reference tags (25, 28, 29, 256) stay tags on both routes.
 _HOOKED_SEMANTIC_DECODERS = {
     # Bignums decode to ``BigNum``, an ``int`` that remembers its encoding, so that
     # fixed-width integer fields can refuse them as Haskell's decodeWord* does.
@@ -1264,8 +1346,7 @@ _HOOKED_SEMANTIC_DECODERS = {
     30: decode_rational,
     258: _decode_ordered_set,
     55799: _decode_self_describe,
-    28: _defer_to_scan,
-    29: _defer_to_scan,
+    **{tag: _keep_tag(tag) for tag in _REFERENCE_TAGS},
     35: _defer_to_scan,
     36: _defer_to_scan,
 }
@@ -1301,6 +1382,19 @@ _HAS_DECODE_HOOKS = _cbor2_has_decode_hooks()
 _HOOKED_DECODE_FALLBACKS: Dict[str, int] = {"deferred": 0, "invalid": 0}
 
 
+def _max_depth(payload: bytes) -> int:
+    """No nesting bound short of the input itself.
+
+    cborg has no nesting limit: plutus-core's ``decodeData`` and cardano-ledger's
+    decoders (``Timelock``, ...) take any depth the bytes hold, and the 11.2.4 node
+    accepts a transaction with Plutus data nested 1000 deep or a native script nested
+    2000 deep. cbor2 refuses more than ``max_depth`` (400 by default) containers; it
+    decodes iteratively, so the bound can be the one the input sets: every level takes
+    at least one byte.
+    """
+    return max(len(payload), 1) + 1
+
+
 def _loads_hooked(payload: bytes) -> Any:
     """Decode in a single cbor2 pass, building indefinite-length types in the hooks."""
     stream = BytesIO(payload)
@@ -1308,6 +1402,7 @@ def _loads_hooked(payload: bytes) -> Any:
         stream,
         semantic_decoders=_HOOKED_SEMANTIC_DECODERS,
         allow_duplicate_keys=False,
+        max_depth=_max_depth(payload),
         **_DECODE_HOOKS,
     ).decode()
     if stream.read(1):
@@ -1323,9 +1418,12 @@ def _loads_scan(payload: bytes, **kwargs: Any) -> Any:
     semantic_decoders.setdefault(3, decode_negative_bignum)
     semantic_decoders.setdefault(30, decode_rational)
     semantic_decoders.setdefault(55799, _decode_self_describe)
+    for tag in _REFERENCE_TAGS:
+        semantic_decoders.setdefault(tag, _keep_tag(tag))
     # Duplicate keys collapse into a single entry on decode, which loses data and
     # makes the original encoding impossible to reproduce. Reject them by default.
     kwargs.setdefault("allow_duplicate_keys", False)
+    kwargs.setdefault("max_depth", _max_depth(payload))
     try:
         value = cbor2.loads(payload, semantic_decoders=semantic_decoders, **kwargs)
     except cbor2.CBORDecodeError as exc:
