@@ -12,9 +12,12 @@ The rows in test/resources/haskell/ledger_oracle/native_script_decode.json carry
 answers of the pinned cardano-node 11.2.4 ledger oracle for native scripts at those
 bounds and nested 2000 and 15000 deep, in every place a transaction carries one: the
 witness set (key 1), the ``[metadata, scripts]`` and tag-259 auxiliary data, and the
-reference scripts of an output and of the collateral return. They were frozen from
-vibe-node's oracle goldens (see the file's ``description``), so these tests need
-neither Docker nor the oracle.
+reference scripts of an output and of the collateral return. 168 rows were frozen
+from vibe-node's oracle goldens; 30 ``conway probe`` rows (the sub-script list as a
+map, under tag 258 or as bytes, a bool or a bignum count or slot, non-minimal integers,
+indefinite-length arrays) were asked of the same oracle image (see the file's
+``description``). The answers are frozen, so these tests need neither Docker nor the
+oracle.
 """
 
 import json
@@ -115,8 +118,9 @@ def test_the_rows_are_the_pinned_oracles():
         "image_id": PINNED_IMAGE,
         "target": "cardano-node 11.2.4",
     }
-    assert len(ROWS) == 168 and len({r["name"] for r in ROWS}) == 168
-    assert sum(r["ok"] for r in ROWS) == 58
+    assert len(ROWS) == 198 and len({r["name"] for r in ROWS}) == 198
+    assert sum(r["ok"] for r in ROWS) == 70
+    assert sum(r["name"].startswith("conway probe ") for r in ROWS) == 30
     deep = [r for r in ROWS if "depth" in r]
     assert sorted({r["depth"] for r in deep}) == [2000, 15000] and len(deep) == 10
     assert all(r["ok"] for r in deep)
@@ -148,7 +152,7 @@ def test_the_text_rules_are_used():
     refused = [r for r in ROWS if not r["ok"]]
     nested = [r for r in refused if _NESTED.fullmatch(_haskell_text(r))]
     aux = [r for r in refused if r["name"].endswith(", aux alonzo")]
-    assert (len(refused), len(nested), len(aux)) == (110, 20, 19)
+    assert (len(refused), len(nested), len(aux)) == (128, 26, 25)
 
 
 def _scripts(tx: Transaction):
@@ -184,6 +188,8 @@ def test_accepted_rows_keep_haskells_bytes(row, route):
         # once per nesting level.
         return
     assert str(tx.id) == row["txid"]
+    if "reencode_blake2b" not in row:  # the probe rows
+        return
     reencoded = tx.to_cbor()
     assert len(reencoded) == row["reencode_len"]
     assert blake2b(reencoded, digest_size=32).hexdigest() == row["reencode_blake2b"]
@@ -359,7 +365,7 @@ def test_mutant_is_caught(mutant, caught, monkeypatch):
         def recursive(value):
             # Sub-scripts on the call stack, as the fork decoded them before.
             frame = ns._open(value, True)
-            if frame.cls is not ScriptAll:
+            if frame.cls is not ScriptAll or not isinstance(frame.values[0], list):
                 return iterative(value)
             return ScriptAll([recursive(s) for s in frame.values[0]])
 

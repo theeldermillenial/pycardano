@@ -1,5 +1,5 @@
 {
- "description": "Native scripts at the bounds of Haskell's Timelock and MultiSig decoders, in every place a transaction carries one, with the answers of the pinned cardano-node 11.2.4 ledger oracle (op decode, kind tx, at each era's eraProtVerLow). Frozen from vibe-node's oracle goldens: the witness group of packages/vibe-cardano/tests/ledger/golden/conway_tx.oracle.jsonl (python -m vibe.tools.oracle.conway_tx_vectors --group witness) and packages/vibe-cardano/tests/ledger/eras/golden/pre_conway_native_script.oracle.jsonl (python -m vibe.tools.oracle.pre_conway_tx_vectors --group native). A row with a depth holds a RequireAllOf nested that deep: its transaction is prefix, the script ([1, [...]] around [0, keyhash b0..cb]) and suffix.",
+ "description": "Native scripts at the bounds of Haskell's Timelock and MultiSig decoders, in every place a transaction carries one, with the answers of the pinned cardano-node 11.2.4 ledger oracle (op decode, kind tx, at each era's eraProtVerLow). Frozen from vibe-node's oracle goldens: the witness group of packages/vibe-cardano/tests/ledger/golden/conway_tx.oracle.jsonl (python -m vibe.tools.oracle.conway_tx_vectors --group witness) and packages/vibe-cardano/tests/ledger/eras/golden/pre_conway_native_script.oracle.jsonl (python -m vibe.tools.oracle.pre_conway_tx_vectors --group native). A row with a depth holds a RequireAllOf nested that deep: its transaction is prefix, the script ([1, [...]] around [0, keyhash b0..cb]) and suffix. The 'conway probe' rows (the sub-script list as a map, under tag 258 or as bytes; a bool, a small bignum or a non-minimal integer as a count or slot; indefinite-length arrays) were asked of the same oracle image with vibe-node's native_script_tx generator; they carry the tx id, not a re-encoding.",
  "oracle": {
   "image_id": "sha256:0d75268a21b0d6b1be8c1976c1e2716e454c3d78e5931f2dcd16845bba9ab30f",
   "target": "cardano-node 11.2.4"
@@ -1494,6 +1494,246 @@
    "ok": false,
    "cbor": "84a50081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400d81825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8185f582282008200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbffa0f5f6",
    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 166 \"expected bytes\")"
+  },
+  {
+   "name": "conway probe sub-scripts as a map, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d90102818201a18200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacb00f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected list len or indef\")"
+  },
+  {
+   "name": "conway probe sub-scripts as a map, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101818201a18200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacb00",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"expected list len or indef\")"
+  },
+  {
+   "name": "conway probe sub-scripts as a map, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d818582682008201a18200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacb000201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 127 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected list len or indef\\\")\")"
+  },
+  {
+   "name": "conway probe sub-scripts under tag 258, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d90102818201d90102818200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbf5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected list len or indef\")"
+  },
+  {
+   "name": "conway probe sub-scripts under tag 258, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101818201d90102818200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacb",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"expected list len or indef\")"
+  },
+  {
+   "name": "conway probe sub-scripts under tag 258, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d818582882008201d90102818200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacb0201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 129 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected list len or indef\\\")\")"
+  },
+  {
+   "name": "conway probe sub-scripts as bytes, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d901028182014100f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected list len or indef\")"
+  },
+  {
+   "name": "conway probe sub-scripts as bytes, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018182014100",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"expected list len or indef\")"
+  },
+  {
+   "name": "conway probe sub-scripts as bytes, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d818468200820141000201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 94 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected list len or indef\\\")\")"
+  },
+  {
+   "name": "conway probe mof count a bool, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d90102818303f580f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected int\")"
+  },
+  {
+   "name": "conway probe mof count a bool, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101818303f580",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"expected int\")"
+  },
+  {
+   "name": "conway probe mof count a bool, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184682008303f5800201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 94 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected int\\\")\")"
+  },
+  {
+   "name": "conway probe mof count a small bignum, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d90102818303c2410180f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected int\")"
+  },
+  {
+   "name": "conway probe mof count a small bignum, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101818303c2410180",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"expected int\")"
+  },
+  {
+   "name": "conway probe mof count a small bignum, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184882008303c24101800201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected int\\\")\")"
+  },
+  {
+   "name": "conway probe mof count non-minimal, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d901028183031b000000000000000180f5f6",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498"
+  },
+  {
+   "name": "conway probe mof count non-minimal, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018183031b000000000000000180",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498"
+  },
+  {
+   "name": "conway probe mof count non-minimal, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184e820083031b0000000000000001800201a0f5f6",
+   "txid": "4dbc307c53e322db069c61558d07e4ccdb5802ea13ebacf984b2855bedc74c89"
+  },
+  {
+   "name": "conway probe start slot a bool, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d90102818204f4f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected word\")"
+  },
+  {
+   "name": "conway probe start slot a bool, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101818204f4",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"expected word\")"
+  },
+  {
+   "name": "conway probe start slot a bool, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184582008204f40201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 93 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected word\\\")\")"
+  },
+  {
+   "name": "conway probe start slot non-minimal, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d901028182041b0000000000000005f5f6",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498"
+  },
+  {
+   "name": "conway probe start slot non-minimal, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018182041b0000000000000005",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498"
+  },
+  {
+   "name": "conway probe start slot non-minimal, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184d820082041b00000000000000050201a0f5f6",
+   "txid": "1a78869742d7ec1c7887ff97e5d16ecaef7c878819076af8459b0b05af844aa9"
+  },
+  {
+   "name": "conway probe all indefinite sub-scripts, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d901028182019f8200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbfff5f6",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498"
+  },
+  {
+   "name": "conway probe all indefinite sub-scripts, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018182019f8200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbff",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498"
+  },
+  {
+   "name": "conway probe all indefinite sub-scripts, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8185826820082019f8200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbff0201a0f5f6",
+   "txid": "c07dda08c733eb68dd5433654d6fd4a0f5f1e48b564c6d406e18ad5e744b8d87"
+  },
+  {
+   "name": "conway probe indefinite all, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d90102819f01818200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbfff5f6",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498"
+  },
+  {
+   "name": "conway probe indefinite all, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101819f01818200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbff",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498"
+  },
+  {
+   "name": "conway probe indefinite all, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d818582682009f01818200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbff0201a0f5f6",
+   "txid": "065da21838bcbd9370938e1edb698120f56796ae94ff08654dd4c4197c08f06a"
   }
  ]
 }
