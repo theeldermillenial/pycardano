@@ -55,6 +55,7 @@ from pycardano.serialization import (
     DuplicateKeyMap,
     Indefinite,
     IndefiniteByteString,
+    IndefiniteDict,
     IndefiniteFrozenDict,
     IndefiniteList,
     IndefiniteString,
@@ -1195,6 +1196,33 @@ def test_indefinite_array_item_count_byte_exact_round_trip(length):
     decoded = loads(encoded)
     assert len(decoded) == length
     assert dumps(decoded) == encoded
+
+
+@pytest.mark.parametrize("route", ["default", "scan"])
+@pytest.mark.parametrize(
+    ("level", "close", "unwrap", "kind"),
+    [
+        pytest.param("9f", "ff", lambda v: v[0], IndefiniteList, id="indefinite-array"),
+        pytest.param("81", "", lambda v: v[0], list, id="definite-array"),
+        pytest.param("bf00", "ff", lambda v: v[0], IndefiniteDict, id="indefinite-map"),
+        pytest.param("d87981", "", lambda v: v.value[0], CBORTag, id="constructor"),
+    ],
+)
+def test_nesting_past_the_recursion_limit_keeps_representation(
+    route, level, close, unwrap, kind
+):
+    """cborg has no nesting limit, nor has plutus-core's ``decodeData``: the 11.2.4
+    node accepts Plutus data nested 15000 deep. Both decode routes take such input
+    and keep each level's representation. Options send ``loads`` down the scan route
+    whatever cbor2 is installed (stock cbor2 always takes it)."""
+    depth = 5000
+    encoded = bytes.fromhex(level * depth + "00" + close * depth)
+    kwargs = {"allow_duplicate_keys": False} if route == "scan" else {}
+    value = loads(encoded, **kwargs)
+    for _ in range(depth):
+        assert type(value) is kind
+        value = unwrap(value)
+    assert value == 0
 
 
 def test_duplicate_map_keys_are_kept_as_pairs():
