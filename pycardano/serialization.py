@@ -906,25 +906,35 @@ def _cbor_head(data: bytes, offset: int) -> typing.Tuple[int, Optional[int], int
 
 
 def _py_item_end(data: bytes, offset: int) -> int:
-    major, argument, offset = _cbor_head(data, offset)
-    if major in (0, 1, 7):
-        return offset
-    if major in (2, 3):
-        if argument is None:
-            while data[offset] != 0xFF:
-                offset = _py_item_end(data, offset)
-            return offset + 1
-        return offset + argument
-    if major == 6:
-        return _py_item_end(data, offset)
-    count = argument if major == 4 else (None if argument is None else 2 * argument)
-    if count is None:
-        while data[offset] != 0xFF:
-            offset = _py_item_end(data, offset)
-        return offset + 1
-    for _ in range(count):
-        offset = _py_item_end(data, offset)
-    return offset
+    """Where the item starting at ``offset`` ends, at any nesting depth: the open
+    containers (and tags, and indefinite-length strings) are kept on a stack, each
+    with the number of items it still holds (``None``: up to a break)."""
+    stack: List[Optional[int]] = []
+    while True:
+        major, argument, offset = _cbor_head(data, offset)
+        if major in (2, 3) and argument is not None:
+            offset += argument
+        elif major == 6:
+            stack.append(1)
+        elif major not in (0, 1, 7):
+            if argument is None:
+                stack.append(None)
+            else:
+                stack.append(argument if major == 4 else 2 * argument)
+        while stack:
+            remaining = stack[-1]
+            if remaining is None:
+                if data[offset] != 0xFF:
+                    break
+                offset += 1
+                stack.pop()
+            elif remaining:
+                stack[-1] = remaining - 1
+                break
+            else:
+                stack.pop()
+        else:
+            return offset
 
 
 class CBORSpans:
@@ -3024,6 +3034,11 @@ class OrderedSet(Generic[T], CBORSerializable):
             # Encode the primitive form directly: the bytes are the same as
             # ``dumps(item)``, without running ``validate`` on every element of a set.
             if isinstance(item, CBORSerializable):
+                # A type may give these bytes without cbor2's encoder, which
+                # recurses once per nesting level (native scripts, any depth).
+                encode = getattr(type(item), "_dedup_cbor", None)
+                if encode is not None:
+                    return (self._CBOR_KEY, encode(item))
                 item = item.to_primitive()
             return (self._CBOR_KEY, dumps(item, default=default_encoder))
         return item

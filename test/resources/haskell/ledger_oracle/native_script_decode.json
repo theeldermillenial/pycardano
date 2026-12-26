@@ -1,0 +1,1499 @@
+{
+ "description": "Native scripts at the bounds of Haskell's Timelock and MultiSig decoders, in every place a transaction carries one, with the answers of the pinned cardano-node 11.2.4 ledger oracle (op decode, kind tx, at each era's eraProtVerLow). Frozen from vibe-node's oracle goldens: the witness group of packages/vibe-cardano/tests/ledger/golden/conway_tx.oracle.jsonl (python -m vibe.tools.oracle.conway_tx_vectors --group witness) and packages/vibe-cardano/tests/ledger/eras/golden/pre_conway_native_script.oracle.jsonl (python -m vibe.tools.oracle.pre_conway_tx_vectors --group native). A row with a depth holds a RequireAllOf nested that deep: its transaction is prefix, the script ([1, [...]] around [0, keyhash b0..cb]) and suffix.",
+ "oracle": {
+  "image_id": "sha256:0d75268a21b0d6b1be8c1976c1e2716e454c3d78e5931f2dcd16845bba9ab30f",
+  "target": "cardano-node 11.2.4"
+ },
+ "rows": [
+  {
+   "name": "conway native script mof int max, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d901028183031b7fffffffffffffff80f5f6",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "4af023cdcb11126421eb08bfbbcb38a33ff9398e25a741771962a4eab17b49c1",
+   "reencode_len": 108
+  },
+  {
+   "name": "conway native script mof int max, aux allegra",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a08183031b7fffffffffffffff80",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "7132591ead3635b7d8057b359ea39c27ea13d7a5e06c14c9bfb09c5c40938f7a",
+   "reencode_len": 105
+  },
+  {
+   "name": "conway native script mof int max, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018183031b7fffffffffffffff80",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "c59975bc4008f782697d0475d5a334d9168a48b893f25b20de8f7b3981a6cb6d",
+   "reencode_len": 108
+  },
+  {
+   "name": "conway native script mof int max, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184e820083031b7fffffffffffffff800201a0f5f6",
+   "txid": "c59180128144ef315011ef897fd7652e5649fb4cb4db78449838a26ca65e0942",
+   "reencode_blake2b": "626efb36abf3c258ede433a90a4b95dbce5a1d21636855933cfc3957b7d134ad",
+   "reencode_len": 107
+  },
+  {
+   "name": "conway native script mof int max, collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184e820083031b7fffffffffffffff80a0f5f6",
+   "txid": "d25620da901fc6657ddfe96a51fae9752d2ba920f71d3124d8bc19f5607c0db9",
+   "reencode_blake2b": "154de1dd09770d8b7d51089a7bee2f2fc79d88cbb794498ee34681d0500a42b9",
+   "reencode_len": 190
+  },
+  {
+   "name": "conway native script mof int max + 1, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d901028183031b800000000000000080f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected int\")"
+  },
+  {
+   "name": "conway native script mof int max + 1, aux allegra",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a08183031b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected int\")"
+  },
+  {
+   "name": "conway native script mof int max + 1, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018183031b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"expected int\")"
+  },
+  {
+   "name": "conway native script mof int max + 1, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184e820083031b8000000000000000800201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 102 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected int\\\")\")"
+  },
+  {
+   "name": "conway native script mof int max + 1, collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184e820083031b800000000000000080a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 187 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected int\\\")\")"
+  },
+  {
+   "name": "conway native script mof int min, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d901028183033b7fffffffffffffff80f5f6",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "d59b8b6f8dd455d0909c9ab64bb08d478d271ceb02a90458b42be7e4649a1430",
+   "reencode_len": 108
+  },
+  {
+   "name": "conway native script mof int min, aux allegra",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a08183033b7fffffffffffffff80",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "ffe0dec408e821cbb23f0ef311b1b241cdf8c6aeb93fbe8e6181a90520b93196",
+   "reencode_len": 105
+  },
+  {
+   "name": "conway native script mof int min, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018183033b7fffffffffffffff80",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "86e6a6319384ddaa620f4e7a0b32f001f41db6ccbaeec32581c6b6389b79a095",
+   "reencode_len": 108
+  },
+  {
+   "name": "conway native script mof int min, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184e820083033b7fffffffffffffff800201a0f5f6",
+   "txid": "dd17e9b2525ab0289ec0075a17c032fbc9a6d96c04065541c32e31c26be44297",
+   "reencode_blake2b": "84ae8fba1cfb498d550d64cf50982b011572de88995cc3d294e4aa3e03cf1765",
+   "reencode_len": 107
+  },
+  {
+   "name": "conway native script mof int min, collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184e820083033b7fffffffffffffff80a0f5f6",
+   "txid": "9c254b8179549b6687084e31ac4eb49b2612cb57244fcbebcd71880d3031ba63",
+   "reencode_blake2b": "886b944c4054d1297705162b04658d4055e152fd01fafb3474738d8e8a5d99d1",
+   "reencode_len": 190
+  },
+  {
+   "name": "conway native script mof int min - 1, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d901028183033b800000000000000080f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected int\")"
+  },
+  {
+   "name": "conway native script mof int min - 1, aux allegra",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a08183033b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected int\")"
+  },
+  {
+   "name": "conway native script mof int min - 1, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018183033b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"expected int\")"
+  },
+  {
+   "name": "conway native script mof int min - 1, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184e820083033b8000000000000000800201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 102 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected int\\\")\")"
+  },
+  {
+   "name": "conway native script mof int min - 1, collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184e820083033b800000000000000080a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 187 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected int\\\")\")"
+  },
+  {
+   "name": "conway native script mof bignum, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d90102818303c24901000000000000000080f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected int\")"
+  },
+  {
+   "name": "conway native script mof bignum, aux allegra",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a0818303c24901000000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected int\")"
+  },
+  {
+   "name": "conway native script mof bignum, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101818303c24901000000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"expected int\")"
+  },
+  {
+   "name": "conway native script mof bignum, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8185082008303c249010000000000000000800201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 104 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected int\\\")\")"
+  },
+  {
+   "name": "conway native script mof bignum, collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8185082008303c24901000000000000000080a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 189 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected int\\\")\")"
+  },
+  {
+   "name": "conway native script start word64 max, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d901028182041bfffffffffffffffff5f6",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "a9d1397376c295e23cef953289435a1875fb7c82e16a968c505daf157fa011f5",
+   "reencode_len": 107
+  },
+  {
+   "name": "conway native script start word64 max, aux allegra",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a08182041bffffffffffffffff",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "56e6b3da77f1c0bf8fa017be16411fd0cca6b8a172839bcc151d27265b857de5",
+   "reencode_len": 104
+  },
+  {
+   "name": "conway native script start word64 max, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018182041bffffffffffffffff",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "c92716a7a522b0d4064c3859470bea707b6fc36485e7ee3df6d4be8483e73e61",
+   "reencode_len": 107
+  },
+  {
+   "name": "conway native script start word64 max, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184d820082041bffffffffffffffff0201a0f5f6",
+   "txid": "603705d092991c79d61276e1d75ef718f48a4448f2efcf5823b5b8b08c8558c1",
+   "reencode_blake2b": "8d0f640ca7630f58b7120b3ec56f4ee52da81f510386a6e308f08a45b2b3bd87",
+   "reencode_len": 106
+  },
+  {
+   "name": "conway native script start word64 max, collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184d820082041bffffffffffffffffa0f5f6",
+   "txid": "88d58745b436203db7d8daf41d600f43f481e4d792a7c37d92fd63bb77585855",
+   "reencode_blake2b": "dfe8b0d8bd5c8662bb85ed0c9d2e26912534b7be541bc8fbebc6bee286be442e",
+   "reencode_len": 189
+  },
+  {
+   "name": "conway native script start word64 max + 1 (bignum), witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d90102818204c249010000000000000000f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected word\")"
+  },
+  {
+   "name": "conway native script start word64 max + 1 (bignum), aux allegra",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a0818204c249010000000000000000",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected word\")"
+  },
+  {
+   "name": "conway native script start word64 max + 1 (bignum), aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101818204c249010000000000000000",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"expected word\")"
+  },
+  {
+   "name": "conway native script start word64 max + 1 (bignum), output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184f82008204c2490100000000000000000201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 103 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected word\\\")\")"
+  },
+  {
+   "name": "conway native script start word64 max + 1 (bignum), collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184f82008204c249010000000000000000a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 188 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected word\\\")\")"
+  },
+  {
+   "name": "conway native script start negative, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d9010281820420f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected word\")"
+  },
+  {
+   "name": "conway native script start negative, aux allegra",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a081820420",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected word\")"
+  },
+  {
+   "name": "conway native script start negative, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a10181820420",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"expected word\")"
+  },
+  {
+   "name": "conway native script start negative, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184582008204200201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 93 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected word\\\")\")"
+  },
+  {
+   "name": "conway native script start negative, collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d818458200820420a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 178 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected word\\\")\")"
+  },
+  {
+   "name": "conway native script expire word64 max, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d901028182051bfffffffffffffffff5f6",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "090ab1ce08586af4b91b064fd2f97534cb5459307091a22a87fe38bd266d3a3c",
+   "reencode_len": 107
+  },
+  {
+   "name": "conway native script expire word64 max, aux allegra",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a08182051bffffffffffffffff",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "5f090074429aa30730a8b242e67413588dab8f40ef6975db640fa7a78c9de7be",
+   "reencode_len": 104
+  },
+  {
+   "name": "conway native script expire word64 max, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018182051bffffffffffffffff",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "506e5dc803597846cb80c8059ca838ba4605fbeb801740accc1fab5006e97a66",
+   "reencode_len": 107
+  },
+  {
+   "name": "conway native script expire word64 max, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184d820082051bffffffffffffffff0201a0f5f6",
+   "txid": "5a7650f78bd42489e5f33e05efa60cd866a6a0c9ba8409f9a140e8306adc2061",
+   "reencode_blake2b": "d52eb7efaeb9b5af00392648fc2bbe96266159a7634a73aa357560bc14388dda",
+   "reencode_len": 106
+  },
+  {
+   "name": "conway native script expire word64 max, collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184d820082051bffffffffffffffffa0f5f6",
+   "txid": "c9274ccaa37f1d7610e02ff2e1ceaccaf4b0842be00ee860304b41bd53e5490c",
+   "reencode_blake2b": "876861a416a3521a20fe4b510a11317dccb21b567ac55f2e04608aa0e9c56b96",
+   "reencode_len": 189
+  },
+  {
+   "name": "conway native script expire word64 max + 1 (bignum), witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d90102818205c249010000000000000000f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected word\")"
+  },
+  {
+   "name": "conway native script expire word64 max + 1 (bignum), aux allegra",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a0818205c249010000000000000000",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected word\")"
+  },
+  {
+   "name": "conway native script expire word64 max + 1 (bignum), aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101818205c249010000000000000000",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"expected word\")"
+  },
+  {
+   "name": "conway native script expire word64 max + 1 (bignum), output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184f82008205c2490100000000000000000201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 103 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected word\\\")\")"
+  },
+  {
+   "name": "conway native script expire word64 max + 1 (bignum), collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184f82008205c249010000000000000000a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 188 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected word\\\")\")"
+  },
+  {
+   "name": "conway native script expire negative, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d9010281820520f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected word\")"
+  },
+  {
+   "name": "conway native script expire negative, aux allegra",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a081820520",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected word\")"
+  },
+  {
+   "name": "conway native script expire negative, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a10181820520",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 98 \"expected word\")"
+  },
+  {
+   "name": "conway native script expire negative, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184582008205200201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 93 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected word\\\")\")"
+  },
+  {
+   "name": "conway native script expire negative, collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d818458200820520a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 178 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected word\\\")\")"
+  },
+  {
+   "name": "conway native script nested 2000, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "prefix": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d9010281",
+   "depth": 2000,
+   "suffix": "f5f6",
+   "cbor_blake2b": "f443e74a811434091b4a697e612e7dc9a37f78bef39e3e4217b533d77bc2a22a",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "f443e74a811434091b4a697e612e7dc9a37f78bef39e3e4217b533d77bc2a22a",
+   "reencode_len": 6128
+  },
+  {
+   "name": "conway native script nested 2000, aux allegra",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "prefix": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a081",
+   "depth": 2000,
+   "suffix": "",
+   "cbor_blake2b": "ea13dec55d5b14b9a91d056098dad9a7930ad994a3a1088483ecead416909ef8",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "ea13dec55d5b14b9a91d056098dad9a7930ad994a3a1088483ecead416909ef8",
+   "reencode_len": 6125
+  },
+  {
+   "name": "conway native script nested 2000, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "prefix": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a10181",
+   "depth": 2000,
+   "suffix": "",
+   "cbor_blake2b": "5380bebe1be1e773f9529b9f8522195daffb1c84137cf404d07764644c38541f",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "5380bebe1be1e773f9529b9f8522195daffb1c84137cf404d07764644c38541f",
+   "reencode_len": 6128
+  },
+  {
+   "name": "conway native script nested 2000, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "prefix": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8185917928200",
+   "depth": 2000,
+   "suffix": "0201a0f5f6",
+   "cbor_blake2b": "1a5e006f064d5e412a09e2280cbc5377edb415138b6ffb18a7f51b2ed5528022",
+   "txid": "840c6543c747ff8d1f357e6da48c31f89812c98f2b3f9d9d6d6935701693413f",
+   "reencode_blake2b": "1a5e006f064d5e412a09e2280cbc5377edb415138b6ffb18a7f51b2ed5528022",
+   "reencode_len": 6129
+  },
+  {
+   "name": "conway native script nested 2000, collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "prefix": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8185917928200",
+   "depth": 2000,
+   "suffix": "a0f5f6",
+   "cbor_blake2b": "ca78db047ae775463d336b8f4d029cad440e3daca28b4bbb6536c6c658613777",
+   "txid": "b67e227b5068b3e6ee59ac4fbd761bf2bf3ce5e17cbe03d614732db269c054de",
+   "reencode_blake2b": "ca78db047ae775463d336b8f4d029cad440e3daca28b4bbb6536c6c658613777",
+   "reencode_len": 6212
+  },
+  {
+   "name": "conway native script nested 15000, witness key 1",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "prefix": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101d9010281",
+   "depth": 15000,
+   "suffix": "f5f6",
+   "cbor_blake2b": "74e6fc7d338794021d542f38f9edf1b3519719318298b0a2cfd068b8a00de12d",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "74e6fc7d338794021d542f38f9edf1b3519719318298b0a2cfd068b8a00de12d",
+   "reencode_len": 45128
+  },
+  {
+   "name": "conway native script nested 15000, aux allegra",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "prefix": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a081",
+   "depth": 15000,
+   "suffix": "",
+   "cbor_blake2b": "8cd8e1821cd0fa50b0016393ee784bb757968e24a8c049309947ac904d4466c1",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "8cd8e1821cd0fa50b0016393ee784bb757968e24a8c049309947ac904d4466c1",
+   "reencode_len": 45125
+  },
+  {
+   "name": "conway native script nested 15000, aux alonzo",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "prefix": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a10181",
+   "depth": 15000,
+   "suffix": "",
+   "cbor_blake2b": "98904c24f2f0fe2801c32115963b87f3ed02784020c9f66276b4fc4b07981e9e",
+   "txid": "20aa7d9146d8cf2c51d05238ed9f1dd6b59480248631b47baf2bdc656eaa3498",
+   "reencode_blake2b": "98904c24f2f0fe2801c32115963b87f3ed02784020c9f66276b4fc4b07981e9e",
+   "reencode_len": 45128
+  },
+  {
+   "name": "conway native script nested 15000, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "prefix": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d81859afea8200",
+   "depth": 15000,
+   "suffix": "0201a0f5f6",
+   "cbor_blake2b": "a169b26d5b1689f2975a73c2d5098d464f0f156e74da270adebec74f2a605b7a",
+   "txid": "47789a0d7ffdb03ae3c12470eb492abcf236fbdbbf17334269364aedf1249dff",
+   "reencode_blake2b": "a169b26d5b1689f2975a73c2d5098d464f0f156e74da270adebec74f2a605b7a",
+   "reencode_len": 45129
+  },
+  {
+   "name": "conway native script nested 15000, collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "prefix": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d81859afea8200",
+   "depth": 15000,
+   "suffix": "a0f5f6",
+   "cbor_blake2b": "23b5c2ab7c718b39bfa3551c75180f1b8b28e7907dfd2830f3ab751a27aa7a75",
+   "txid": "bd2b139d157fb975e72735de77f1a844d299b22a8c1a0f8579d6d0a0307637f4",
+   "reencode_blake2b": "23b5c2ab7c718b39bfa3551c75180f1b8b28e7907dfd2830f3ab751a27aa7a75",
+   "reencode_len": 45212
+  },
+  {
+   "name": "conway script ref tag 24 with an 8-byte head, script out of range, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003db00000000000000184e820083031b8000000000000000800201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 109 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected int\\\")\")"
+  },
+  {
+   "name": "conway script ref tag 24 with an 8-byte head, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003db000000000000001858268200830301818200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacb0201a0f5f6",
+   "txid": "9504b615716852cf0f8012c414fce7ce0751c81a47b0e40aae177248847dd95f",
+   "reencode_blake2b": "773d138a374616e4424d12af1d8cf12eea5158c4338c67282cb3558822b16352",
+   "reencode_len": 139
+  },
+  {
+   "name": "conway script ref tag 24 around indefinite-length bytes, output ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a300d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8185f58268200830301818200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbff0201a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 87 \"expected bytes\")"
+  },
+  {
+   "name": "conway script ref tag 24 with an 8-byte head, script out of range, collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003db00000000000000184e820083031b800000000000000080a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 194 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected int\\\")\")"
+  },
+  {
+   "name": "conway script ref tag 24 with an 8-byte head, collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": true,
+   "cbor": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003db000000000000001858268200830301818200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacba0f5f6",
+   "txid": "d8f569cfb443778a62e3eb3f7e73bdf775987ee9a6f6d54d023d7dab161b0c1d",
+   "reencode_blake2b": "3ec0f91ce77b7b52bd07b44f65b67ac03ae923c6de15f6eace0533d68f605d09",
+   "reencode_len": 222
+  },
+  {
+   "name": "conway script ref tag 24 around indefinite-length bytes, collateral ref",
+   "era": "conway",
+   "protocol_version": 9,
+   "ok": false,
+   "cbor": "84a500d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400dd9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8185f58268200830301818200581cb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbffa0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 172 \"expected bytes\")"
+  },
+  {
+   "name": "shelley mof int max, witness key 1",
+   "era": "shelley",
+   "protocol_version": 2,
+   "ok": true,
+   "cbor": "83a40081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40031a00989680a1018183031b7fffffffffffffff80f6",
+   "txid": "ac63ab6f134be1b00c36c8bfafc46621b97cbd515d1811090b8e1fa0c2ec4b3d",
+   "reencode_blake2b": "421d621ff4900babe2494777af0884ea3a78ed3f85f9141d0dd32bfccf719012",
+   "reencode_len": 107
+  },
+  {
+   "name": "shelley mof int max + 1, witness key 1",
+   "era": "shelley",
+   "protocol_version": 2,
+   "ok": false,
+   "cbor": "83a40081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40031a00989680a1018183031b800000000000000080f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected int\")"
+  },
+  {
+   "name": "shelley mof int min - 1, witness key 1",
+   "era": "shelley",
+   "protocol_version": 2,
+   "ok": false,
+   "cbor": "83a40081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40031a00989680a1018183033b800000000000000080f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected int\")"
+  },
+  {
+   "name": "shelley mof bignum, witness key 1",
+   "era": "shelley",
+   "protocol_version": 2,
+   "ok": false,
+   "cbor": "83a40081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40031a00989680a101818303c24901000000000000000080f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 96 \"expected int\")"
+  },
+  {
+   "name": "shelley signature, witness key 1",
+   "era": "shelley",
+   "protocol_version": 2,
+   "ok": true,
+   "cbor": "83a40081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40031a00989680a101818200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbf6",
+   "txid": "ac63ab6f134be1b00c36c8bfafc46621b97cbd515d1811090b8e1fa0c2ec4b3d",
+   "reencode_blake2b": "66d848ffa9ceb0429a5417da9ee1df5fb921bf87dc8bee68846561d061059ad6",
+   "reencode_len": 127
+  },
+  {
+   "name": "allegra mof int max, witness key 1",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": true,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a1018183031b7fffffffffffffff80f6",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "44bf3cc12fb756d73968ba2e725f8e0d0555228f9da93f140985f703ed93a756",
+   "reencode_len": 101
+  },
+  {
+   "name": "allegra mof int max, aux allegra",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": true,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a08183031b7fffffffffffffff80",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "51a919cd81f7fd419e6437c24e396ed2dd7914d4ad360ef0bfb6af4aa722cc2f",
+   "reencode_len": 101
+  },
+  {
+   "name": "allegra mof int max + 1, witness key 1",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a1018183031b800000000000000080f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected int\")"
+  },
+  {
+   "name": "allegra mof int max + 1, aux allegra",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a08183031b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 91 \"expected int\")"
+  },
+  {
+   "name": "allegra mof int min - 1, witness key 1",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a1018183033b800000000000000080f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected int\")"
+  },
+  {
+   "name": "allegra mof int min - 1, aux allegra",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a08183033b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 91 \"expected int\")"
+  },
+  {
+   "name": "allegra mof bignum, witness key 1",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101818303c24901000000000000000080f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected int\")"
+  },
+  {
+   "name": "allegra mof bignum, aux allegra",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a0818303c24901000000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 91 \"expected int\")"
+  },
+  {
+   "name": "allegra start negative, witness key 1",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a10181820420f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected word\")"
+  },
+  {
+   "name": "allegra start negative, aux allegra",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a081820420",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 91 \"expected word\")"
+  },
+  {
+   "name": "allegra start bignum, witness key 1",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101818204c249010000000000000000f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected word\")"
+  },
+  {
+   "name": "allegra start bignum, aux allegra",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a0818204c249010000000000000000",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 91 \"expected word\")"
+  },
+  {
+   "name": "allegra expire negative, witness key 1",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a10181820520f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected word\")"
+  },
+  {
+   "name": "allegra expire negative, aux allegra",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a081820520",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 91 \"expected word\")"
+  },
+  {
+   "name": "allegra signature, witness key 1",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": true,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101818200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbf6",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "c4544c6b541826c3f54c72edf91d97f0ced241946ac399e804ace7f8af04b07d",
+   "reencode_len": 121
+  },
+  {
+   "name": "allegra signature, aux allegra",
+   "era": "allegra",
+   "protocol_version": 3,
+   "ok": true,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a0818200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadb",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "32ceb31d80f7237f7fd10c208d6f63178f4a45f81347af5d8f8f1cd0a3616ae6",
+   "reencode_len": 121
+  },
+  {
+   "name": "mary mof int max, witness key 1",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": true,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a1018183031b7fffffffffffffff80f6",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "44bf3cc12fb756d73968ba2e725f8e0d0555228f9da93f140985f703ed93a756",
+   "reencode_len": 101
+  },
+  {
+   "name": "mary mof int max, aux allegra",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": true,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a08183031b7fffffffffffffff80",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "51a919cd81f7fd419e6437c24e396ed2dd7914d4ad360ef0bfb6af4aa722cc2f",
+   "reencode_len": 101
+  },
+  {
+   "name": "mary mof int max + 1, witness key 1",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a1018183031b800000000000000080f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected int\")"
+  },
+  {
+   "name": "mary mof int max + 1, aux allegra",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a08183031b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 91 \"expected int\")"
+  },
+  {
+   "name": "mary mof int min - 1, witness key 1",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a1018183033b800000000000000080f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected int\")"
+  },
+  {
+   "name": "mary mof int min - 1, aux allegra",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a08183033b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 91 \"expected int\")"
+  },
+  {
+   "name": "mary mof bignum, witness key 1",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101818303c24901000000000000000080f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected int\")"
+  },
+  {
+   "name": "mary mof bignum, aux allegra",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a0818303c24901000000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 91 \"expected int\")"
+  },
+  {
+   "name": "mary start negative, witness key 1",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a10181820420f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected word\")"
+  },
+  {
+   "name": "mary start negative, aux allegra",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a081820420",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 91 \"expected word\")"
+  },
+  {
+   "name": "mary start bignum, witness key 1",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101818204c249010000000000000000f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected word\")"
+  },
+  {
+   "name": "mary start bignum, aux allegra",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a0818204c249010000000000000000",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 91 \"expected word\")"
+  },
+  {
+   "name": "mary expire negative, witness key 1",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a10181820520f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected word\")"
+  },
+  {
+   "name": "mary expire negative, aux allegra",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": false,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a081820520",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 91 \"expected word\")"
+  },
+  {
+   "name": "mary signature, witness key 1",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": true,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101818200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbf6",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "c4544c6b541826c3f54c72edf91d97f0ced241946ac399e804ace7f8af04b07d",
+   "reencode_len": 121
+  },
+  {
+   "name": "mary signature, aux allegra",
+   "era": "mary",
+   "protocol_version": 4,
+   "ok": true,
+   "cbor": "83a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a082a0818200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadb",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "32ceb31d80f7237f7fd10c208d6f63178f4a45f81347af5d8f8f1cd0a3616ae6",
+   "reencode_len": 121
+  },
+  {
+   "name": "alonzo mof int max, witness key 1",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": true,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a1018183031b7fffffffffffffff80f5f6",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "6ecd5a35aa58cea91e6b0abf48ade8bd231b66a1061b8ccae5778a0aedb231c4",
+   "reencode_len": 102
+  },
+  {
+   "name": "alonzo mof int max, aux allegra",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": true,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a08183031b7fffffffffffffff80",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "a6c7bb38e2626cc4c09908a13ef3957113f0acb18d0ea61e36b942853bd9a3d6",
+   "reencode_len": 102
+  },
+  {
+   "name": "alonzo mof int max, aux alonzo",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": true,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018183031b7fffffffffffffff80",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "6d33fa2f01efeef3fffaf24c767fcdda40f171bfdbb715d3593daf0e2069acb9",
+   "reencode_len": 105
+  },
+  {
+   "name": "alonzo mof int max + 1, witness key 1",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a1018183031b800000000000000080f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected int\")"
+  },
+  {
+   "name": "alonzo mof int max + 1, aux allegra",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a08183031b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 92 \"expected int\")"
+  },
+  {
+   "name": "alonzo mof int max + 1, aux alonzo",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018183031b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected int\")"
+  },
+  {
+   "name": "alonzo mof int min - 1, witness key 1",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a1018183033b800000000000000080f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected int\")"
+  },
+  {
+   "name": "alonzo mof int min - 1, aux allegra",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a08183033b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 92 \"expected int\")"
+  },
+  {
+   "name": "alonzo mof int min - 1, aux alonzo",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018183033b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected int\")"
+  },
+  {
+   "name": "alonzo mof bignum, witness key 1",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101818303c24901000000000000000080f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected int\")"
+  },
+  {
+   "name": "alonzo mof bignum, aux allegra",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a0818303c24901000000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 92 \"expected int\")"
+  },
+  {
+   "name": "alonzo mof bignum, aux alonzo",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101818303c24901000000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected int\")"
+  },
+  {
+   "name": "alonzo start negative, witness key 1",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a10181820420f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected word\")"
+  },
+  {
+   "name": "alonzo start negative, aux allegra",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a081820420",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 92 \"expected word\")"
+  },
+  {
+   "name": "alonzo start negative, aux alonzo",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a10181820420",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected word\")"
+  },
+  {
+   "name": "alonzo start bignum, witness key 1",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101818204c249010000000000000000f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected word\")"
+  },
+  {
+   "name": "alonzo start bignum, aux allegra",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a0818204c249010000000000000000",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 92 \"expected word\")"
+  },
+  {
+   "name": "alonzo start bignum, aux alonzo",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101818204c249010000000000000000",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected word\")"
+  },
+  {
+   "name": "alonzo expire negative, witness key 1",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a10181820520f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected word\")"
+  },
+  {
+   "name": "alonzo expire negative, aux allegra",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a081820520",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 92 \"expected word\")"
+  },
+  {
+   "name": "alonzo expire negative, aux alonzo",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a10181820520",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected word\")"
+  },
+  {
+   "name": "alonzo signature, witness key 1",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": true,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101818200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbf5f6",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "d1e438049fd8cbb49d74b059a8b8984af0bea1ea838ec8a298747f04f36acbe2",
+   "reencode_len": 122
+  },
+  {
+   "name": "alonzo signature, aux allegra",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": true,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a0818200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadb",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "9a493d106a14bbb887ada6169e6f6f4e2299281c20829919977043aa50a3e6aa",
+   "reencode_len": 122
+  },
+  {
+   "name": "alonzo signature, aux alonzo",
+   "era": "alonzo",
+   "protocol_version": 5,
+   "ok": true,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101818200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadb",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "53ec7a9db3b4cd8b8beef11b404818ac34e5d043f005cdd6a05ae65d6aed127e",
+   "reencode_len": 125
+  },
+  {
+   "name": "babbage mof int max, witness key 1",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": true,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a1018183031b7fffffffffffffff80f5f6",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "6ecd5a35aa58cea91e6b0abf48ade8bd231b66a1061b8ccae5778a0aedb231c4",
+   "reencode_len": 102
+  },
+  {
+   "name": "babbage mof int max, aux allegra",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": true,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a08183031b7fffffffffffffff80",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "a6c7bb38e2626cc4c09908a13ef3957113f0acb18d0ea61e36b942853bd9a3d6",
+   "reencode_len": 102
+  },
+  {
+   "name": "babbage mof int max, aux alonzo",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": true,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018183031b7fffffffffffffff80",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "6d33fa2f01efeef3fffaf24c767fcdda40f171bfdbb715d3593daf0e2069acb9",
+   "reencode_len": 105
+  },
+  {
+   "name": "babbage mof int max + 1, witness key 1",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a1018183031b800000000000000080f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected int\")"
+  },
+  {
+   "name": "babbage mof int max + 1, aux allegra",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a08183031b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 92 \"expected int\")"
+  },
+  {
+   "name": "babbage mof int max + 1, aux alonzo",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018183031b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected int\")"
+  },
+  {
+   "name": "babbage mof int min - 1, witness key 1",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a1018183033b800000000000000080f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected int\")"
+  },
+  {
+   "name": "babbage mof int min - 1, aux allegra",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a08183033b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 92 \"expected int\")"
+  },
+  {
+   "name": "babbage mof int min - 1, aux alonzo",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a1018183033b800000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected int\")"
+  },
+  {
+   "name": "babbage mof bignum, witness key 1",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101818303c24901000000000000000080f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected int\")"
+  },
+  {
+   "name": "babbage mof bignum, aux allegra",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a0818303c24901000000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 92 \"expected int\")"
+  },
+  {
+   "name": "babbage mof bignum, aux alonzo",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101818303c24901000000000000000080",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected int\")"
+  },
+  {
+   "name": "babbage start negative, witness key 1",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a10181820420f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected word\")"
+  },
+  {
+   "name": "babbage start negative, aux allegra",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a081820420",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 92 \"expected word\")"
+  },
+  {
+   "name": "babbage start negative, aux alonzo",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a10181820420",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected word\")"
+  },
+  {
+   "name": "babbage start bignum, witness key 1",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101818204c249010000000000000000f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected word\")"
+  },
+  {
+   "name": "babbage start bignum, aux allegra",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a0818204c249010000000000000000",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 92 \"expected word\")"
+  },
+  {
+   "name": "babbage start bignum, aux alonzo",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101818204c249010000000000000000",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected word\")"
+  },
+  {
+   "name": "babbage expire negative, witness key 1",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a10181820520f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 90 \"expected word\")"
+  },
+  {
+   "name": "babbage expire negative, aux allegra",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a081820520",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 92 \"expected word\")"
+  },
+  {
+   "name": "babbage expire negative, aux alonzo",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a10181820520",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 95 \"expected word\")"
+  },
+  {
+   "name": "babbage signature, witness key 1",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": true,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a101818200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbf5f6",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "d1e438049fd8cbb49d74b059a8b8984af0bea1ea838ec8a298747f04f36acbe2",
+   "reencode_len": 122
+  },
+  {
+   "name": "babbage signature, aux allegra",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": true,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f582a0818200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadb",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "9a493d106a14bbb887ada6169e6f6f4e2299281c20829919977043aa50a3e6aa",
+   "reencode_len": 122
+  },
+  {
+   "name": "babbage signature, aux alonzo",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": true,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d40a0f5d90103a101818200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadb",
+   "txid": "f26abee222bb44f3e0031b0e5cca5eff4c887c45b83c9187bb72d8cfc3fae514",
+   "reencode_blake2b": "53ec7a9db3b4cd8b8beef11b404818ac34e5d043f005cdd6a05ae65d6aed127e",
+   "reencode_len": 125
+  },
+  {
+   "name": "babbage script ref out of range, tag 24, output",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184e820083031b800000000000000080021a00030d40a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 99 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected int\\\")\")"
+  },
+  {
+   "name": "babbage script ref out of range, tag 24, collateral return",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a50081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400d81825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8184e820083031b800000000000000080a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 181 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected int\\\")\")"
+  },
+  {
+   "name": "babbage script ref out of range, tag 24 with an 8-byte head, output",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003db00000000000000184e820083031b800000000000000080021a00030d40a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 106 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected int\\\")\")"
+  },
+  {
+   "name": "babbage script ref out of range, tag 24 with an 8-byte head, collateral return",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a50081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400d81825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003db00000000000000184e820083031b800000000000000080a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 188 \"Script: DecoderErrorDeserialiseFailure \\\"Script\\\" (DeserialiseFailure 4 \\\"expected int\\\")\")"
+  },
+  {
+   "name": "babbage script ref out of range, tag 24 around indefinite-length bytes, output",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8185f4e820083031b800000000000000080ff021a00030d40a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 84 \"expected bytes\")"
+  },
+  {
+   "name": "babbage script ref out of range, tag 24 around indefinite-length bytes, collateral return",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a50081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400d81825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8185f4e820083031b800000000000000080ffa0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 166 \"expected bytes\")"
+  },
+  {
+   "name": "babbage script ref signature, tag 24, output",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": true,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d818582282008200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadb021a00030d40a0f5f6",
+   "txid": "379331b4775f07c87378269390636cdf771d198f4c8cc115298b69afa01bf905",
+   "reencode_blake2b": "93b71a38f3b3716ab2cacd6317375f90401f16abc8b04140db3444c9de3f4cb2",
+   "reencode_len": 129
+  },
+  {
+   "name": "babbage script ref signature, tag 24, collateral return",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": true,
+   "cbor": "84a50081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400d81825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d818582282008200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadba0f5f6",
+   "txid": "7b7d60be1891ca3e38f4c5b7ce371389fa4e4f467766a8d502b024732ff706f0",
+   "reencode_blake2b": "0a9d6ab05d1d9dcbfc1c7e9406f96af7443191e252e0310583f0a77c770ce24d",
+   "reencode_len": 205
+  },
+  {
+   "name": "babbage script ref signature, tag 24 with an 8-byte head, output",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": true,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003db0000000000000018582282008200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadb021a00030d40a0f5f6",
+   "txid": "c7341c98f47c7464440efd26c64ad7ae6f806b6b31933cdff32da5a667b11e52",
+   "reencode_blake2b": "e363c022d78ee558d814801b0bd177f64a639d3536c0a584cb057d3ef336fb49",
+   "reencode_len": 136
+  },
+  {
+   "name": "babbage script ref signature, tag 24 with an 8-byte head, collateral return",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": true,
+   "cbor": "84a50081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400d81825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003db0000000000000018582282008200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadba0f5f6",
+   "txid": "482dec34085ae1395e22b4c3f16efaadfff6d516269e59700d38a901de78309f",
+   "reencode_blake2b": "764ff755063e665d4c4addc0ad872ebb4908bfec40c0904fb092f6ad2f218a82",
+   "reencode_len": 212
+  },
+  {
+   "name": "babbage script ref signature, tag 24 around indefinite-length bytes, output",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a30081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000181a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8185f582282008200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbff021a00030d40a0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 84 \"expected bytes\")"
+  },
+  {
+   "name": "babbage script ref signature, tag 24 around indefinite-length bytes, collateral return",
+   "era": "babbage",
+   "protocol_version": 7,
+   "ok": false,
+   "cbor": "84a50081825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d400d81825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0010a300581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc011a004c4b4003d8185f582282008200581cc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbffa0f5f6",
+   "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 166 \"expected bytes\")"
+  }
+ ]
+}
