@@ -90,7 +90,8 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.uv.sources]
 # uv takes cbor2 from the theeldermillenial/cbor2 fork (token reader, strict decode
-# options, decode hooks), from the prebuilt wheels of its 6.1.5.post5 release. The
+# options, decode hooks, tag 30 read as Haskell's decodeRationalWithoutTag), from
+# the prebuilt wheels of its 6.3.0.post1 release. The
 # index is explicit, so nothing else resolves from it and cbor2 never comes from
 # PyPI, whose upstream cbor2 releases of the same name lack those features. Poetry
 # reads only the ">=6" requirement above and installs stock cbor2 from PyPI; the
@@ -99,7 +100,7 @@ cbor2 = { index = "cbor2-fork" }
 
 [[tool.uv.index]]
 name = "cbor2-fork"
-url = "https://github.com/theeldermillenial/cbor2/releases/expanded_assets/6.1.5.post5"
+url = "https://github.com/theeldermillenial/cbor2/releases/expanded_assets/6.3.0.post1"
 format = "flat"
 explicit = true
 
