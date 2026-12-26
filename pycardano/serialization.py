@@ -567,25 +567,40 @@ def _write_indefinite_string(encoder: CBOREncoder, value: IndefiniteString) -> N
 
 
 def _normalize_immutable(value):
-    """Recursively convert the immutable containers cbor2 6.x produces inside
+    """Convert the immutable containers cbor2 6.x produces inside
     CBORTag values (``tuple`` for arrays, :class:`cbor2.frozendict` for maps)
     back into the mutable ``list`` / ``dict`` types pycardano expects for
     ``Any``-typed payloads (e.g. transaction metadata).
 
     :class:`Indefinite` values (lists, maps and strings) are returned as they are,
     so that indefinite-length framing and string chunking survive re-encoding.
+
+    Iterative, so a value nested to any depth converts (transaction metadata nests
+    as deep as its transaction's size allows; Haskell's ``decodeMetadatum`` has no
+    depth bound).
     """
-    if isinstance(value, Indefinite):
-        return value
-    if isinstance(value, tuple):
-        return [_normalize_immutable(v) for v in value]
-    if isinstance(value, list):
-        return [_normalize_immutable(v) for v in value]
-    if isinstance(value, FrozenDict) and not isinstance(value, dict):
-        return {k: _normalize_immutable(v) for k, v in value.items()}
-    if isinstance(value, dict):
-        return {k: _normalize_immutable(v) for k, v in value.items()}
-    return value
+
+    def convert(v):
+        if isinstance(v, Indefinite):
+            return v, None
+        if isinstance(v, (tuple, list)):
+            out = [None] * len(v)
+            return out, (v, out)
+        if isinstance(v, (FrozenDict, dict)):
+            out = {}
+            return out, (v, out)
+        return v, None
+
+    root, job = convert(value)
+    todo = [job] if job is not None else []
+    while todo:
+        src, dst = todo.pop()
+        items = src.items() if isinstance(dst, dict) else enumerate(src)
+        for k, v in items:
+            dst[k], job = convert(v)
+            if job is not None:
+                todo.append(job)
+    return root
 
 
 def default_encoder(

@@ -55,36 +55,53 @@ def _metadata_error(offset: int, message: str) -> DeserializeException:
 
 
 def _check_metadatum(data: bytes, offset: int, check_sizes: bool) -> int:
-    major, argument, after = _cbor_head(data, offset)
-    if major in (0, 1):
-        return after
-    if major in (2, 3):
-        if argument is not None:
-            size, end = argument, after + argument
+    """Check the metadatum at ``data[offset:]``; returns where it ends.
+
+    Iterative, so a metadatum nested to any depth is checked (Haskell's
+    ``decodeMetadatum`` has no depth bound; a 16 KiB transaction can nest about 16,000
+    lists): ``open`` holds, per enclosing list or map, the items still to read (``None``
+    for an indefinite one, which ends at its break). The items are visited in the
+    recursive order, so the first refused item is the one the recursive check named.
+    """
+    open_: list = []
+    pos = offset
+    while True:
+        if open_ and open_[-1] is None and data[pos] == 0xFF:
+            open_.pop()
+            pos += 1
+        elif open_ and open_[-1] == 0:
+            open_.pop()
         else:
-            size, end = 0, after
-            while data[end] != 0xFF:
-                _, length, chunk = _cbor_head(data, end)
-                size += length  # type: ignore[operator]
-                end = chunk + length  # type: ignore[operator]
-            end += 1
-        if check_sizes and size > 64:
-            kind = "bytes" if major == 2 else "text"
-            raise _metadata_error(
-                offset, f"{kind} .size (0..64): {kind} exceeds 64 bytes"
-            )
-        return end
-    if major in (4, 5):
-        per_entry = 1 if major == 4 else 2
-        if argument is None:
-            while data[after] != 0xFF:
-                after = _check_metadatum(data, after, check_sizes)
-            return after + 1
-        for _ in range(argument * per_entry):
-            after = _check_metadatum(data, after, check_sizes)
-        return after
-    kind = "a tag" if major == 6 else "a simple value or float"
-    raise _metadata_error(offset, f"Unsupported token type: {kind}")
+            major, argument, after = _cbor_head(data, pos)
+            if open_ and open_[-1] is not None:
+                open_[-1] -= 1
+            if major in (0, 1):
+                pos = after
+            elif major in (2, 3):
+                if argument is not None:
+                    size, end = argument, after + argument
+                else:
+                    size, end = 0, after
+                    while data[end] != 0xFF:
+                        _, length, chunk = _cbor_head(data, end)
+                        size += length  # type: ignore[operator]
+                        end = chunk + length  # type: ignore[operator]
+                    end += 1
+                if check_sizes and size > 64:
+                    kind = "bytes" if major == 2 else "text"
+                    raise _metadata_error(
+                        pos, f"{kind} .size (0..64): {kind} exceeds 64 bytes"
+                    )
+                pos = end
+            elif major in (4, 5):
+                per_entry = 1 if major == 4 else 2
+                open_.append(None if argument is None else argument * per_entry)
+                pos = after
+            else:
+                kind = "a tag" if major == 6 else "a simple value or float"
+                raise _metadata_error(pos, f"Unsupported token type: {kind}")
+        if not open_:
+            return pos
 
 
 def check_metadata(data: bytes, start: int, protocol_version: int) -> int:
