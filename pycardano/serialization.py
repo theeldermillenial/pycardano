@@ -2423,6 +2423,14 @@ _MAP_FIELD_PLAN_CACHE: (
 ) = WeakKeyDictionary()
 
 
+def _is_optional_key(cls: type, key: Any) -> bool:
+    """Whether ``key`` is a field of map-encoded ``cls`` marked ``"optional": True``."""
+    return any(
+        f.metadata.get("key", f.name) == key and f.metadata.get("optional", False)
+        for f in _cached_fields(cls)
+    )
+
+
 def _map_field_plan(
     cls: type,
 ) -> Dict[Any, typing.Tuple[str, Callable[[Any], Any]]]:
@@ -2701,7 +2709,19 @@ class MapCBORSerializable(CBORSerializable):
             if entry is None:
                 raise DeserializeException(f"Unexpected map key {key} in CBOR.")
             field_name, handler = entry
-            kwargs[field_name] = handler(values[key])
+            value = values[key]
+            if value is None and decoding_cbor() and _is_optional_key(cls, key):
+                # An optional field is encoded by leaving its key out, never as null.
+                # Haskell's map-encoded records (``SparseKeyed``, cardano-ledger-binary
+                # ``Decoding/Coders.hs``: the transaction body, the post-Alonzo output,
+                # the Alonzo auxiliary data, the parameter updates) run the field's own
+                # decoder on whatever follows the key, and none accepts null
+                # (``decodeBytes``, ``decodeWord8``, ``decodeListLenOrIndef``, ...). So
+                # a null under an optional key is refused, not read as "absent".
+                raise DeserializeException(
+                    f"{cls.__name__}: field {key!r} is null (expected a value)"
+                )
+            kwargs[field_name] = handler(value)
         return cls(**kwargs)
 
     def __repr__(self):
