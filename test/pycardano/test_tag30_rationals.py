@@ -29,7 +29,12 @@ import pytest
 
 from pycardano import Transaction
 from pycardano.exception import DeserializeException
-from pycardano.serialization import _CBOR2_READS_RATIONALS, _loads_scan, loads
+from pycardano.serialization import (
+    _CBOR2_READS_RATIONALS,
+    _HAS_DECODE_HOOKS,
+    _loads_scan,
+    loads,
+)
 
 VECTORS = json.loads(
     (
@@ -52,6 +57,18 @@ needs_cbor2_fork = pytest.mark.xfail(
     reason="the installed cbor2 does not read tag 30 over the element heads",
     strict=True,
 )
+
+
+@pytest.mark.skipif(
+    not _HAS_DECODE_HOOKS, reason="stock cbor2: the head checks are strict xfails"
+)
+def test_the_cbor2_fork_reads_rationals_itself():
+    # The fork's cbor2 (recognised by its decode hooks; the project pins its
+    # 6.3.0.post1 release) must pass the import-time probe. If the probe stopped
+    # recognising it, the head checks below would turn into xfails and the suite
+    # would stay green while Transaction.from_cbor accepted the 26 rows Haskell
+    # refuses.
+    assert _CBOR2_READS_RATIONALS
 
 
 def test_the_vectors_are_the_pinned_oracles():
