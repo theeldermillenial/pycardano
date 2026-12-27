@@ -8,6 +8,7 @@ from nacl.encoding import RawEncoder
 from nacl.hash import blake2b
 
 from pycardano._strict import RECD, decoding_cbor, decoding_protocol_version
+from pycardano.cbor import FrozenDict
 from pycardano.exception import DeserializeException, InvalidArgumentException
 from pycardano.hash import AUXILIARY_DATA_HASH_SIZE, AuxiliaryDataHash
 from pycardano.nativescript import NativeScript
@@ -17,6 +18,7 @@ from pycardano.serialization import (
     CBORSerializable,
     CBORSpans,
     DictCBORSerializable,
+    DuplicateKeyMap,
     IndefiniteList,
     MapCBORSerializable,
     Primitive,
@@ -50,41 +52,61 @@ __all__ = [
 # * labels are ``Word64``: an unsigned integer of major type 0.
 
 
+_END = object()
+
+
 def _metadata_error(offset: int, message: str) -> DeserializeException:
     return DeserializeException(f"Invalid metadata at byte {offset}: {message}")
 
 
 def _check_metadatum(data: bytes, offset: int, check_sizes: bool) -> int:
-    major, argument, after = _cbor_head(data, offset)
-    if major in (0, 1):
-        return after
-    if major in (2, 3):
-        if argument is not None:
-            size, end = argument, after + argument
+    """Check the metadatum at ``data[offset:]``; returns where it ends.
+
+    Iterative, so a metadatum nested to any depth is checked (Haskell's
+    ``decodeMetadatum`` has no depth bound; a 16 KiB transaction can nest about 16,000
+    lists): ``open`` holds, per enclosing list or map, the items still to read (``None``
+    for an indefinite one, which ends at its break). The items are visited in the
+    recursive order, so the first refused item is the one the recursive check named.
+    """
+    open_: list = []
+    pos = offset
+    while True:
+        if open_ and open_[-1] is None and data[pos] == 0xFF:
+            open_.pop()
+            pos += 1
+        elif open_ and open_[-1] == 0:
+            open_.pop()
         else:
-            size, end = 0, after
-            while data[end] != 0xFF:
-                _, length, chunk = _cbor_head(data, end)
-                size += length  # type: ignore[operator]
-                end = chunk + length  # type: ignore[operator]
-            end += 1
-        if check_sizes and size > 64:
-            kind = "bytes" if major == 2 else "text"
-            raise _metadata_error(
-                offset, f"{kind} .size (0..64): {kind} exceeds 64 bytes"
-            )
-        return end
-    if major in (4, 5):
-        per_entry = 1 if major == 4 else 2
-        if argument is None:
-            while data[after] != 0xFF:
-                after = _check_metadatum(data, after, check_sizes)
-            return after + 1
-        for _ in range(argument * per_entry):
-            after = _check_metadatum(data, after, check_sizes)
-        return after
-    kind = "a tag" if major == 6 else "a simple value or float"
-    raise _metadata_error(offset, f"Unsupported token type: {kind}")
+            major, argument, after = _cbor_head(data, pos)
+            if open_ and open_[-1] is not None:
+                open_[-1] -= 1
+            if major in (0, 1):
+                pos = after
+            elif major in (2, 3):
+                if argument is not None:
+                    size, end = argument, after + argument
+                else:
+                    size, end = 0, after
+                    while data[end] != 0xFF:
+                        _, length, chunk = _cbor_head(data, end)
+                        size += length  # type: ignore[operator]
+                        end = chunk + length  # type: ignore[operator]
+                    end += 1
+                if check_sizes and size > 64:
+                    kind = "bytes" if major == 2 else "text"
+                    raise _metadata_error(
+                        pos, f"{kind} .size (0..64): {kind} exceeds 64 bytes"
+                    )
+                pos = end
+            elif major in (4, 5):
+                per_entry = 1 if major == 4 else 2
+                open_.append(None if argument is None else argument * per_entry)
+                pos = after
+            else:
+                kind = "a tag" if major == 6 else "a simple value or float"
+                raise _metadata_error(pos, f"Unsupported token type: {kind}")
+        if not open_:
+            return pos
 
 
 def check_metadata(data: bytes, start: int, protocol_version: int) -> int:
@@ -132,29 +154,35 @@ class Metadata(DictCBORSerializable):
     INTERNAL_TYPES = (dict, list, int, bytes, str)
 
     def _validate(self):
-        def _validate_type_and_size(data):
-            if not isinstance(data, self.INTERNAL_TYPES):
-                raise InvalidArgumentException(
-                    f"A value in Metadata has to be one of {self.INTERNAL_TYPES}, "
-                    f"got {type(data)} instead."
-                )
-            if isinstance(data, bytes):
-                if len(data) > self.MAX_ITEM_SIZE:
+        def _validate_type_and_size(root):
+            # Depth first, in order, with the open lists and maps on a stack: metadata
+            # nests to any depth (``decodeMetadatum`` has no depth bound).
+            stack = [iter((root,))]
+            while stack:
+                data = next(stack[-1], _END)
+                if data is _END:
+                    stack.pop()
+                    continue
+                if not isinstance(data, self.INTERNAL_TYPES):
                     raise InvalidArgumentException(
-                        f"The size of {data} exceeds {self.MAX_ITEM_SIZE} bytes."
-                        "Use pycardano.serialization.ByteString for long bytes."
+                        f"A value in Metadata has to be one of {self.INTERNAL_TYPES}, "
+                        f"got {type(data)} instead."
                     )
-            elif isinstance(data, str):
-                if len(data.encode("utf-8")) > self.MAX_ITEM_SIZE:
-                    raise InvalidArgumentException(
-                        f"The size of {data} exceeds {self.MAX_ITEM_SIZE} bytes."
-                    )
-            elif isinstance(data, list):
-                for item in data:
-                    _validate_type_and_size(item)
-            elif isinstance(data, dict):
-                for key in data:
-                    _validate_type_and_size(data[key])
+                if isinstance(data, bytes):
+                    if len(data) > self.MAX_ITEM_SIZE:
+                        raise InvalidArgumentException(
+                            f"The size of {data} exceeds {self.MAX_ITEM_SIZE} bytes."
+                            "Use pycardano.serialization.ByteString for long bytes."
+                        )
+                elif isinstance(data, str):
+                    if len(data.encode("utf-8")) > self.MAX_ITEM_SIZE:
+                        raise InvalidArgumentException(
+                            f"The size of {data} exceeds {self.MAX_ITEM_SIZE} bytes."
+                        )
+                elif isinstance(data, list):
+                    stack.append(iter(data))
+                elif isinstance(data, dict):
+                    stack.append(iter(data.values()))
 
         for k in self:
             if not isinstance(k, self.KEY_TYPE):
@@ -269,7 +297,17 @@ class AuxiliaryData(CBORSerializable):
             # cardano-ledger-allegra ``TxAuxData.hs:185-210``), so its error is the
             # error.
             return AuxiliaryData(ShelleyMarryMetadata.from_primitive(value))
-        for t in [AlonzoMetadata, ShelleyMarryMetadata, Metadata]:
+        candidates: List[Type[CBORSerializable]] = [
+            AlonzoMetadata,
+            ShelleyMarryMetadata,
+            Metadata,
+        ]
+        if isinstance(value, (dict, FrozenDict, DuplicateKeyMap)):
+            # Only the Shelley form is a map. The other two would refuse it with a
+            # text holding the value's repr, which recurses once per nesting level
+            # of the metadata (any depth, ``decodeMetadatum`` has no bound).
+            candidates = [Metadata]
+        for t in candidates:
             # The schema of metadata in different eras are mutually exclusive, so we can try deserializing
             # them one by one without worrying about mismatch.
             try:

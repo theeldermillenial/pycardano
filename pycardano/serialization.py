@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import types
 import typing
 from collections import OrderedDict, UserList, defaultdict
@@ -24,6 +25,7 @@ from typing import (
     Dict,
     Generic,
     Iterable,
+    Iterator,
     List,
     Optional,
     Type,
@@ -301,9 +303,22 @@ class IndefiniteFrozenDict(IndefiniteDict):
     def __hash__(self):  # type: ignore[override]
         # Hash like the frozen mapping cbor2 decodes a definite map key to, so the
         # two framings of the same key are the same key, as they are on the wire.
-        if FrozenDict is dict:
-            return hash(frozenset(self.items()))
-        return hash(FrozenDict(self))
+        # Kept once computed (the map cannot change): a key nested in a key is
+        # hashed when its own map is built, so hashing a key nested to any depth
+        # (metadata keys are metadata, ``decodeMetadatum`` has no depth bound) takes
+        # one level of recursion, not one per level.
+        cached = self.__dict__.get("_hash")
+        if cached is None:
+            if FrozenDict is dict:
+                cached = hash(frozenset(self.items()))
+            else:
+                cached = hash(FrozenDict(self))
+            self.__dict__["_hash"] = cached
+        return cached
+
+    def __reduce__(self):
+        # Without the cached hash: ``str`` hashes differ between processes.
+        return (type(self), (dict(self),))
 
     def _immutable(self, *args, **kwargs):
         raise TypeError(f"{type(self).__name__} is immutable")
@@ -567,25 +582,40 @@ def _write_indefinite_string(encoder: CBOREncoder, value: IndefiniteString) -> N
 
 
 def _normalize_immutable(value):
-    """Recursively convert the immutable containers cbor2 6.x produces inside
+    """Convert the immutable containers cbor2 6.x produces inside
     CBORTag values (``tuple`` for arrays, :class:`cbor2.frozendict` for maps)
     back into the mutable ``list`` / ``dict`` types pycardano expects for
     ``Any``-typed payloads (e.g. transaction metadata).
 
     :class:`Indefinite` values (lists, maps and strings) are returned as they are,
     so that indefinite-length framing and string chunking survive re-encoding.
+
+    Iterative, so a value nested to any depth converts (transaction metadata nests
+    as deep as its transaction's size allows; Haskell's ``decodeMetadatum`` has no
+    depth bound).
     """
-    if isinstance(value, Indefinite):
-        return value
-    if isinstance(value, tuple):
-        return [_normalize_immutable(v) for v in value]
-    if isinstance(value, list):
-        return [_normalize_immutable(v) for v in value]
-    if isinstance(value, FrozenDict) and not isinstance(value, dict):
-        return {k: _normalize_immutable(v) for k, v in value.items()}
-    if isinstance(value, dict):
-        return {k: _normalize_immutable(v) for k, v in value.items()}
-    return value
+
+    def convert(v):
+        if isinstance(v, Indefinite):
+            return v, None
+        if isinstance(v, (tuple, list)):
+            out = [None] * len(v)
+            return out, (v, out)
+        if isinstance(v, (FrozenDict, dict)):
+            out = {}
+            return out, (v, out)
+        return v, None
+
+    root, job = convert(value)
+    todo = [job] if job is not None else []
+    while todo:
+        src, dst = todo.pop()
+        items = src.items() if isinstance(dst, dict) else enumerate(src)
+        for k, v in items:
+            dst[k], job = convert(v)
+            if job is not None:
+                todo.append(job)
+    return root
 
 
 def default_encoder(
@@ -607,28 +637,13 @@ def default_encoder(
         f"Type of input value is not CBORSerializable, " f"got {type(value)} instead."
     )
     if isinstance(value, (IndefiniteList, IndefiniteFrozenList)):
-        memo = value._cbor_memo
-        if memo is not None:
-            encoder.write(_memo_bytes(value, memo))
-            return
         # Indefinite containers are selected globally by cbor2, so explicitly write
         # this container to preserve PyCardano's per-list representation.
-        encoder.write(b"\x9f")
-        # Iterate the underlying list for a plain IndefiniteList (UserList) to avoid the
-        # slow Sequence.__iter__; IndefiniteFrozenList has no usable .data, so use identity.
-        items = value.data if type(value) is IndefiniteList else value
-        encode = encoder.encode
-        for item in items:
-            encode(item)
-        encoder.write(b"\xff")
+        _encode_indefinite_list(encoder, value)
     elif isinstance(value, IndefiniteString):
         _write_indefinite_string(encoder, value)
     elif isinstance(value, IndefiniteDict):
-        encoder.write(b"\xbf")
-        for item_key, item_value in value.items():
-            encoder.encode(item_key)
-            encoder.encode(item_value)
-        encoder.write(b"\xff")
+        _encode_indefinite_dict(encoder, value)
     elif isinstance(value, ByteString):
         inner = value.value
         if isinstance(inner, IndefiniteByteString):
@@ -665,38 +680,149 @@ def _encode_indefinite_list(encoder: CBOREncoder, value: IndefiniteList) -> None
     if memo is not None:
         encoder.write(_memo_bytes(value, memo))
         return
-    encoder.write(b"\x9f")
-    # A plain IndefiniteList is a UserList: iterate its storage directly rather than
-    # through the slow Sequence.__iter__. IndefiniteFrozenList has no usable .data.
-    items = value.data if type(value) is IndefiniteList else value
-    encode = encoder.encode
-    for item in items:
-        encode(item)
-    encoder.write(b"\xff")
+    if _deep_encode(encoder, value):
+        return
+    _ENCODE_NESTING.depth += 1
+    try:
+        encoder.write(b"\x9f")
+        # A plain IndefiniteList is a UserList: iterate its storage directly rather
+        # than through the slow Sequence.__iter__. IndefiniteFrozenList has no usable
+        # .data.
+        items = value.data if type(value) is IndefiniteList else value
+        encode = encoder.encode
+        for item in items:
+            encode(item)
+        encoder.write(b"\xff")
+    finally:
+        _ENCODE_NESTING.depth -= 1
 
 
 def _encode_indefinite_dict(encoder: CBOREncoder, value: IndefiniteDict) -> None:
-    encoder.write(b"\xbf")
-    encode = encoder.encode
-    for item_key, item_value in value.items():
-        encode(item_key)
-        encode(item_value)
-    encoder.write(b"\xff")
+    if _deep_encode(encoder, value):
+        return
+    _ENCODE_NESTING.depth += 1
+    try:
+        encoder.write(b"\xbf")
+        encode = encoder.encode
+        for item_key, item_value in value.items():
+            encode(item_key)
+            encode(item_value)
+        encoder.write(b"\xff")
+    finally:
+        _ENCODE_NESTING.depth -= 1
 
 
 def _encode_duplicate_key_map(encoder: CBOREncoder, value: DuplicateKeyMap) -> None:
     """Write every pair, in order, as a map of the length it came with."""
-    pairs = value.pairs
-    if value.indefinite:
-        encoder.write(b"\xbf")
-    else:
-        encoder.write(_cbor_head_bytes(5, len(pairs)))
-    encode = encoder.encode
-    for item_key, item_value in pairs:
-        encode(item_key)
-        encode(item_value)
-    if value.indefinite:
-        encoder.write(b"\xff")
+    if _deep_encode(encoder, value):
+        return
+    _ENCODE_NESTING.depth += 1
+    try:
+        pairs = value.pairs
+        if value.indefinite:
+            encoder.write(b"\xbf")
+        else:
+            encoder.write(_cbor_head_bytes(5, len(pairs)))
+        encode = encoder.encode
+        for item_key, item_value in pairs:
+            encode(item_key)
+            encode(item_value)
+        if value.indefinite:
+            encoder.write(b"\xff")
+    finally:
+        _ENCODE_NESTING.depth -= 1
+
+
+# --- Encoding values nested to any depth -------------------------------------------
+#
+# cbor2 hands every indefinite-length container (and every map with a repeated key)
+# to the writers above, which encode its items through cbor2 again: one Python frame
+# per nesting level. Metadata nests to any depth (``decodeMetadatum`` has no depth
+# bound), so once those writers are nested ``_ENCODE_NESTING_DEPTH`` deep in a thread
+# the rest of the value is written by :func:`_write_nested`, which keeps the open
+# containers on a stack. Both write the same bytes.
+_ENCODE_NESTING_DEPTH = 64
+
+
+class _EncodeNesting(threading.local):
+    depth = 0
+
+
+_ENCODE_NESTING = _EncodeNesting()
+
+
+def _deep_encode(encoder: CBOREncoder, value: Any) -> bool:
+    """Write ``value`` with :func:`_write_nested` when the writers are nested deep in
+    this thread and the encoder writes containers plainly; ``False`` otherwise."""
+    if _ENCODE_NESTING.depth < _ENCODE_NESTING_DEPTH:
+        return False
+    if (
+        encoder.canonical
+        or encoder.value_sharing
+        or encoder.string_referencing
+        or getattr(encoder, "indefinite_containers", False)
+    ):
+        return False
+    _write_nested(encoder, value)
+    return True
+
+
+def _write_nested(encoder: CBOREncoder, root: Any) -> None:
+    """Write ``root`` as cbor2 with :data:`ENCODERS` writes it, with the lists, tuples
+    and maps (definite, indefinite or with repeated keys) open on a stack. Any other
+    item goes to ``encoder.encode``. Only for an encoder that writes containers
+    plainly (not canonical, no value sharing or string references)."""
+    write, encode = encoder.write, encoder.encode
+    stack: List[Iterator[Any]] = [iter((root,))]
+    closers: List[bytes] = [b""]
+    _ENCODE_NESTING.depth += 1
+    try:
+        while stack:
+            item: Any = next(stack[-1], _DEEP_END)
+            if item is _DEEP_END:
+                stack.pop()
+                write(closers.pop())
+                continue
+            t = type(item)
+            if t is list or t is tuple or t is FrozenList:
+                write(_cbor_head_bytes(4, len(item)))
+                stack.append(iter(item))
+                closers.append(b"")
+            elif t is dict or t is FrozenDict:
+                write(_cbor_head_bytes(5, len(item)))
+                stack.append(_flat_pairs(item.items()))
+                closers.append(b"")
+            elif t is IndefiniteList or t is IndefiniteFrozenList:
+                memo = item._cbor_memo
+                if memo is not None:
+                    write(_memo_bytes(item, memo))
+                    continue
+                write(b"\x9f")
+                stack.append(iter(item.data if t is IndefiniteList else item))
+                closers.append(b"\xff")
+            elif t is IndefiniteDict or t is IndefiniteFrozenDict:
+                write(b"\xbf")
+                stack.append(_flat_pairs(item.items()))
+                closers.append(b"\xff")
+            elif t is DuplicateKeyMap:
+                pairs = item.pairs
+                write(b"\xbf" if item.indefinite else _cbor_head_bytes(5, len(pairs)))
+                stack.append(_flat_pairs(pairs))
+                closers.append(b"\xff" if item.indefinite else b"")
+            elif t is CBORTag:
+                write(_cbor_head_bytes(6, item.tag))
+                stack.append(iter((item.value,)))
+                closers.append(b"")
+            else:
+                encode(item)
+    finally:
+        _ENCODE_NESTING.depth -= 1
+
+
+def _flat_pairs(pairs: Iterable[Any]) -> Iterator[Any]:
+    for key, value in pairs:
+        yield key
+        yield value
 
 
 def _cbor_head_bytes(major: int, argument: int) -> bytes:
@@ -1523,56 +1649,308 @@ def _loads_with_duplicate_keys(payload: bytes) -> Any:
 def _decode_item_with_duplicate_keys(
     data: bytes, start: int, end: int, spans: CBORSpans, immutable: bool
 ) -> Any:
-    try:
-        if immutable:
-            # Decoded inside a map key, where cbor2 builds immutable containers.
-            (key,) = _loads_strict_keys(b"\xa1" + data[start:end] + b"\xf6").keys()
-            return key
-        return _loads_strict_keys(data[start:end])
-    except cbor2.CBORDecodeError as exc:
-        if not _is_duplicate_key_error(exc):
-            raise
-    # Only a container can hold a map, so the item is an array, a map or a tag.
-    major, argument, offset = _cbor_head(data, start)
-    if major == 4:
-        items = [
-            _decode_item_with_duplicate_keys(data, s, e, spans, immutable)
-            for s, e in spans.items(start)
-        ]
-        return _hook_array(tuple(items) if immutable else items, argument is None)
-    if major == 5:
-        pairs: List[typing.Tuple[Any, Any]] = []
-        seen: set = set()
-        repeated = False
-        while (argument is None and data[offset] != 0xFF) or (
-            argument is not None and len(pairs) < argument
-        ):
-            key_end = spans.end(offset)
-            value_end = spans.end(key_end)
-            key = _decode_item_with_duplicate_keys(data, offset, key_end, spans, True)
-            value = _decode_item_with_duplicate_keys(
-                data, key_end, value_end, spans, immutable
+    """The item ``data[start:end]``, with each map that repeats a key as a
+    :class:`DuplicateKeyMap`.
+
+    Iterative, with the containers being rebuilt on a stack: metadata maps may repeat
+    keys and nest to any depth (``decodeMetadatum`` has no depth bound). Each item is
+    tried with cbor2 first and opened only when a repeated key is inside it, the
+    items and pairs in order, as the recursive version did. An item known to hold
+    the repeated key its container failed on (the only container in an array or in
+    a map of one entry) is opened without the trial, which would fail on that key:
+    a chain of such items nested to any depth is decoded once, not once per level.
+    """
+    stack: List[_DuplicateKeysFrame] = []
+
+    def visit(start: int, end: int, immutable: bool, known: bool = False) -> Any:
+        """The decoded item, or ``_DEEP_END`` after opening a frame for it."""
+        if not known:
+            try:
+                if immutable:
+                    # Decoded inside a map key, where cbor2 builds immutable containers.
+                    (key,) = _loads_strict_keys(
+                        b"\xa1" + data[start:end] + b"\xf6"
+                    ).keys()
+                    return key
+                return _loads_strict_keys(data[start:end])
+            except cbor2.CBORDecodeError as exc:
+                if not _is_duplicate_key_error(exc):
+                    raise
+        # Only a container can hold a map, so the item is an array, a map or a tag.
+        major, argument, offset = _cbor_head(data, start)
+        if major == 4:
+            items = spans.items(start)
+            holders = [i for i, (s, _) in enumerate(items) if data[s] >> 5 in (4, 5, 6)]
+            only = holders[0] if len(holders) == 1 else -1
+            children: Iterator[typing.Tuple[int, int, bool, bool]] = (
+                (s, e, immutable, i == only) for i, (s, e) in enumerate(items)
             )
-            if key in seen:
-                repeated = True
-            seen.add(key)
-            pairs.append((key, value))
-            offset = value_end
-        if repeated:
-            return DuplicateKeyMap(pairs, indefinite=argument is None)
-        if argument is None:
-            return IndefiniteFrozenDict(pairs) if immutable else IndefiniteDict(pairs)
-        return FrozenDict(pairs) if immutable else dict(pairs)
-    if major == 6:
-        value = _decode_item_with_duplicate_keys(data, offset, end, spans, immutable)
+        elif major == 5:
+            children = _map_children(data, offset, argument, spans, immutable)
+        elif major == 6:
+            # Not known: the tag's own decoder may be what refused.
+            children = iter(((offset, end, immutable, False),))
+        else:
+            raise DeserializeException(  # pragma: no cover - cbor2 reported a map here
+                f"Unexpected CBOR major type {major} holding a map at offset {start}"
+            )
+        stack.append(_DuplicateKeysFrame(major, argument, immutable, children))
+        return _DEEP_END
+
+    result = visit(start, end, immutable)
+    if result is not _DEEP_END:
+        return result
+    while True:
+        frame = stack[-1]
+        child = next(frame.children, None)
+        if child is None:
+            stack.pop()
+            result = frame.finish()
+            if not stack:
+                return result
+            stack[-1].add(result)
+            continue
+        result = visit(*child)
+        if result is not _DEEP_END:
+            frame.add(result)
+
+
+def _map_children(
+    data: bytes,
+    offset: int,
+    argument: Optional[int],
+    spans: CBORSpans,
+    immutable: bool,
+) -> Iterator[typing.Tuple[int, int, bool, bool]]:
+    """The keys (decoded immutable) and values of the map whose entries start at
+    ``offset``, in order, each with whether it is known to hold the repeated key the
+    map failed on: in a map of one entry, a key or value that is the only container
+    of the two (one entry repeats no key)."""
+    count = 0
+    while (argument is None and data[offset] != 0xFF) or (
+        argument is not None and count < argument
+    ):
+        key_end = spans.end(offset)
+        value_end = spans.end(key_end)
+        key_holds = value_holds = False
+        if argument == 1 or (
+            argument is None and count == 0 and data[value_end] == 0xFF
+        ):
+            key_holds = data[offset] >> 5 in (4, 5, 6)
+            value_holds = data[key_end] >> 5 in (4, 5, 6)
+            if key_holds and value_holds:
+                key_holds = value_holds = False
+        yield offset, key_end, True, key_holds
+        yield key_end, value_end, immutable, value_holds
+        offset = value_end
+        count += 1
+
+
+class _DuplicateKeysFrame:
+    """An array, map or tag :func:`_decode_item_with_duplicate_keys` is rebuilding."""
+
+    __slots__ = (
+        "major",
+        "argument",
+        "immutable",
+        "children",
+        "items",
+        "seen",
+        "repeated",
+        "key",
+    )
+
+    def __init__(self, major, argument, immutable, children):
+        self.major = major
+        self.argument = argument
+        self.immutable = immutable
+        self.children = children
+        self.items: List[Any] = []
+        self.seen: set = set()
+        self.repeated = False
+        self.key: Any = _DEEP_NONE
+
+    def add(self, item: Any) -> None:
+        if self.major != 5:
+            self.items.append(item)
+        elif self.key is _DEEP_NONE:
+            self.key = item
+        else:
+            key, self.key = self.key, _DEEP_NONE
+            if key in self.seen:
+                self.repeated = True
+            self.seen.add(key)
+            self.items.append((key, item))
+
+    def finish(self) -> Any:
+        argument, immutable, items = self.argument, self.immutable, self.items
+        if self.major == 4:
+            return _hook_array(tuple(items) if immutable else items, argument is None)
+        if self.major == 5:
+            if self.repeated:
+                return DuplicateKeyMap(items, indefinite=argument is None)
+            if argument is None:
+                return (
+                    IndefiniteFrozenDict(items) if immutable else IndefiniteDict(items)
+                )
+            return FrozenDict(items) if immutable else dict(items)
+        (value,) = items
         if argument == 55799 and not decoding_cbor():
             return value
         if argument == 258:
             return _decode_ordered_set(value, immutable)
         return CBORTag(cast(int, argument), value)
-    raise DeserializeException(  # pragma: no cover - cbor2 reported a map here
-        f"Unexpected CBOR major type {major} holding a map at offset {start}"
-    )
+
+
+# --- Primitives of values nested to any depth --------------------------------------
+#
+# ``CBORSerializable._to_primitive`` converts a value by recursing once per nesting
+# level. Transaction metadata nests as deep as its transaction's size allows (Haskell's
+# ``decodeMetadatum``, cardano-ledger-core ``Metadata.hs``, has no depth bound; the
+# 11.2.4 node adopted preview transactions whose metadata nests lists about 16,050
+# deep), so past ``_DFS_RECURSION_DEPTH`` open containers the rest of a subtree is
+# converted by :func:`_deep_primitive`, which keeps the open containers on a stack.
+# Shallow values, the hot path, keep the recursive walk.
+_DFS_RECURSION_DEPTH = 64
+
+_DEEP_END = object()
+_DEEP_NONE = object()
+
+
+class _DeepFrame:
+    """A container :func:`_deep_primitive` is converting: its children still to visit
+    (each with the ``freeze`` flag it is converted with) and what was built so far."""
+
+    __slots__ = ("kind", "value", "freeze", "children", "out", "pending")
+
+    def __init__(self, kind, value, freeze, children, out):
+        self.kind = kind
+        self.value = value
+        self.freeze = freeze
+        self.children = children
+        self.out = out
+        self.pending = _DEEP_NONE
+
+
+def _deep_primitive(root: Any, freeze: bool, encoding: bool) -> Any:
+    """``_dfs(root, freeze)`` of :meth:`CBORSerializable._to_primitive`, without
+    recursion.
+
+    Each container is converted as ``_dfs`` converts it, with its children visited in
+    the order ``_dfs`` evaluates them (an indefinite map's key before its value, a
+    definite map's value before its key, as Python evaluates ``{k: v}`` and
+    ``d[k] = v``) and each entry inserted as soon as it is converted, so the result,
+    the memoized bytes written and the first exception raised are the recursive
+    walk's.
+    """
+    stack: List[_DeepFrame] = []
+
+    def visit(value: Any, freeze: bool) -> Any:
+        """The converted value of a leaf, or ``_DEEP_END`` after opening a frame."""
+        children: Iterator[typing.Tuple[Any, bool]]
+        while True:
+            tv = type(value)
+            if tv in _SCALAR_TYPES:
+                return value
+            if isinstance(value, CBORSerializable):
+                if encoding:
+                    memo = value._cbor_memo
+                    if memo is not None:
+                        return RawCBOR(_memo_bytes(value, memo))
+                if type(value).to_primitive is CBORSerializable.to_primitive:
+                    value = value._to_primitive()
+                else:
+                    value = value.to_primitive()
+                continue
+            if isinstance(value, IndefiniteDict):
+                children = (
+                    pair for k, v in value.items() for pair in ((k, True), (v, freeze))
+                )
+                stack.append(_DeepFrame("indefinite map", value, freeze, children, {}))
+            elif isinstance(value, (dict, OrderedDict, defaultdict)):
+                out = type(value)()
+                if hasattr(value, "default_factory"):
+                    out.setdefault(value.default_factory)
+                children = (
+                    pair for k, v in value.items() for pair in ((v, freeze), (k, True))
+                )
+                stack.append(_DeepFrame("map", value, freeze, children, out))
+            elif isinstance(value, set):
+                children = ((v, True) for v in value)
+                stack.append(_DeepFrame("set", value, freeze, children, set()))
+            elif isinstance(value, tuple):
+                children = ((v, freeze) for v in value)
+                stack.append(_DeepFrame("tuple", value, freeze, children, []))
+            elif isinstance(
+                value, (IndefiniteFrozenList, FrozenList, IndefiniteList, list)
+            ):
+                if encoding and (tv is MemoList or tv is IndefiniteList):
+                    memo = cast(Any, value)._cbor_memo
+                    if memo is not None:
+                        return RawCBOR(_memo_bytes(value, memo))
+                src = cast(Any, value).data if tv is IndefiniteList else value
+                children = ((v, freeze) for v in src)
+                stack.append(_DeepFrame("list", value, freeze, children, []))
+            elif isinstance(value, CBORTag):
+                children = iter(((value.value, freeze),))
+                stack.append(_DeepFrame("tag", value, freeze, children, []))
+            else:
+                return value
+            return _DEEP_END
+
+    def add(frame: _DeepFrame, item: Any) -> None:
+        kind = frame.kind
+        if kind == "indefinite map" or kind == "map":
+            if frame.pending is _DEEP_NONE:
+                frame.pending = item
+            else:
+                if kind == "map":  # the value came first
+                    frame.out[item] = frame.pending
+                else:
+                    frame.out[frame.pending] = item
+                frame.pending = _DEEP_NONE
+        elif kind == "set":
+            frame.out.add(item)
+        else:
+            frame.out.append(item)
+
+    def finish(frame: _DeepFrame) -> Any:
+        kind, value, freeze, out = frame.kind, frame.value, frame.freeze, frame.out
+        if kind == "indefinite map":
+            if freeze or isinstance(value, IndefiniteFrozenDict):
+                return IndefiniteFrozenDict(out)
+            return IndefiniteDict(out)
+        if kind == "map":
+            return FrozenDict(out) if freeze else out
+        if kind == "set":
+            return frozenset(out) if freeze else out
+        if kind == "tuple":
+            return tuple(out)
+        if kind == "tag":
+            return CBORTag(value.tag, out[0])
+        if not (freeze or isinstance(value, (IndefiniteFrozenList, FrozenList))):
+            return IndefiniteList(out) if isinstance(value, IndefiniteList) else out
+        is_indefinite = isinstance(value, (IndefiniteFrozenList, IndefiniteList))
+        fl = IndefiniteFrozenList(out) if is_indefinite else FrozenList(out)
+        fl.freeze()
+        return fl
+
+    result = visit(root, freeze)
+    if result is not _DEEP_END:
+        return result
+    while True:
+        frame = stack[-1]
+        child: Any = next(frame.children, _DEEP_END)
+        if child is _DEEP_END:
+            stack.pop()
+            result = finish(frame)
+            if not stack:
+                return result
+            add(stack[-1], result)
+            continue
+        result = visit(*child)
+        if result is not _DEEP_END:
+            add(frame, result)
 
 
 @typechecked
@@ -1677,12 +2055,19 @@ class CBORSerializable:
         # original bytes (see ``_Memo``).
         encoding = _ENCODING.get()
 
-        def _dfs(value, freeze=False):
+        limit = _DFS_RECURSION_DEPTH
+
+        def _dfs(value, freeze=False, depth=0):
             tv = type(value)
             # Fast path for scalar leaves (the large majority of nodes), skipping the
             # isinstance cascade below.
             if tv in _SCALAR_TYPES:
                 return value
+            if depth > limit:
+                # ``depth`` containers are open: the rest of the subtree is converted
+                # the same way without recursion (see ``_deep_primitive``).
+                return _deep_primitive(value, freeze, encoding)
+            depth += 1
             if isinstance(value, CBORSerializable):
                 if encoding:
                     memo = value._cbor_memo
@@ -1693,13 +2078,14 @@ class CBORSerializable:
                 # For everything that uses the base implementation, recurse through the
                 # cheap un-annotated worker to avoid redundant typeguard return checks.
                 if type(value).to_primitive is CBORSerializable.to_primitive:
-                    return _dfs(value._to_primitive(), freeze)
-                return _dfs(value.to_primitive(), freeze)
+                    return _dfs(value._to_primitive(), freeze, depth)
+                return _dfs(value.to_primitive(), freeze, depth)
             elif isinstance(value, IndefiniteDict):
                 # Rebuild through a plain dict (IndefiniteFrozenDict rejects item
                 # assignment) and keep the indefinite-length header when frozen.
                 _items = {
-                    _dfs(k, freeze=True): _dfs(v, freeze) for k, v in value.items()
+                    _dfs(k, True, depth): _dfs(v, freeze, depth)
+                    for k, v in value.items()
                 }
                 if freeze or isinstance(value, IndefiniteFrozenDict):
                     return IndefiniteFrozenDict(_items)
@@ -1709,17 +2095,17 @@ class CBORSerializable:
                 if hasattr(value, "default_factory"):
                     _dict.setdefault(value.default_factory)
                 for k, v in value.items():
-                    _dict[_dfs(k, freeze=True)] = _dfs(v, freeze)
+                    _dict[_dfs(k, True, depth)] = _dfs(v, freeze, depth)
                 if freeze:
                     return FrozenDict(_dict)
                 return _dict
             elif isinstance(value, set):
-                _set = set(_dfs(v, freeze=True) for v in value)
+                _set = set(_dfs(v, True, depth) for v in value)
                 if freeze:
                     return frozenset(_set)
                 return _set
             elif isinstance(value, tuple):
-                return tuple(_dfs(v, freeze) for v in value)
+                return tuple(_dfs(v, freeze, depth) for v in value)
             elif isinstance(
                 value, (IndefiniteFrozenList, FrozenList, IndefiniteList, list)
             ):
@@ -1731,7 +2117,7 @@ class CBORSerializable:
                 # to avoid the slow collections.abc.Sequence.__iter__ generator. Must use
                 # an identity check: IndefiniteFrozenList is a subclass with no usable .data.
                 src = value.data if tv is IndefiniteList else value
-                _list = [_dfs(v, freeze) for v in src]
+                _list = [_dfs(v, freeze, depth) for v in src]
 
                 already_frozen = isinstance(value, (IndefiniteFrozenList, FrozenList))
                 should_freeze = already_frozen or freeze
@@ -1750,7 +2136,7 @@ class CBORSerializable:
                 fl.freeze()
                 return fl
             elif isinstance(value, CBORTag):
-                return CBORTag(value.tag, _dfs(value.value, freeze))
+                return CBORTag(value.tag, _dfs(value.value, freeze, depth))
             else:
                 return value
 
