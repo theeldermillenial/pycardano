@@ -1468,18 +1468,70 @@ def _decode_self_describe(value: Any, immutable: bool) -> Any:
     return value
 
 
+# --- Tag 30 (rationals) ---------------------------------------------------------------
+#
+# The ledger reads a rational (a ``BoundedRatio``: pool margins, voting thresholds,
+# protocol-parameter ratios) with cardano-ledger-binary's ``decodeRationalWithTag``
+# below protocol version 12 (``Plain.hs:159-168``, through ``BoundedRatio``'s
+# ``decCBOR``, cardano-ledger-core ``BaseTypes.hs:387-428``): ``assertTag 30``
+# (``Plain.hs:180-189``), then a definite or indefinite array of exactly two
+# elements, each read with cborg's ``decodeInteger``, and a denominator other than
+# zero. ``decodeInteger`` takes a bignum only with the one-byte tag heads ``0xc2`` and
+# ``0xc3``; a longer head for tag 2 or 3 (``d8 02``, ``d9 00 02``, ...) is "expected
+# integer".
+#
+# cbor2 from the cbor2 fork's 6.3.0.post1 release reads tag 30 so, over the element
+# heads, and refuses with Haskell's text after "error decoding rational: ". A
+# semantic decoder for tag 30 would only see the elements after cbor2 has resolved
+# their tags, which loses the head form, so with that cbor2 tag 30 is left to cbor2
+# and its texts are mapped to Haskell's (``_haskell_rational_error``). Other cbor2
+# builds (stock cbor2, whose ``Fraction(*value)`` takes ``[1, null]`` for 1) get
+# :func:`~pycardano._strict.decode_rational`, which refuses all but the longer bignum
+# heads as Haskell does.
+_CBOR2_RATIONAL_ERROR = "error decoding rational: "
+
+
+def _cbor2_reads_rationals_as_haskell() -> bool:
+    """Whether cbor2's own tag 30 refuses ``30([1, null])`` and a numerator under a
+    two-byte tag-2 head as ``decodeRationalWithTag`` does."""
+    for probe in (b"\xd8\x1e\x82\x01\xf6", b"\xd8\x1e\x82\xd8\x02\x41\x01\x02"):
+        try:
+            cbor2.loads(probe)
+        except cbor2.CBORDecodeError as exc:
+            if str(exc) == _CBOR2_RATIONAL_ERROR + "expected integer":
+                continue
+        except Exception:  # pragma: no cover - a cbor2 that builds Fraction(1, None)
+            pass
+        return False
+    return True
+
+
+_CBOR2_READS_RATIONALS = _cbor2_reads_rationals_as_haskell()
+
+# The semantic decoders both routes add to cbor2's. Bignums decode to ``BigNum``, an
+# ``int`` that remembers its encoding, so that fixed-width integer fields can refuse
+# them as Haskell's decodeWord* does.
+_SEMANTIC_DECODERS: Dict[int, Callable[[Any, bool], Any]] = {
+    2: decode_positive_bignum,
+    3: decode_negative_bignum,
+    **({} if _CBOR2_READS_RATIONALS else {30: decode_rational}),
+}
+
+
+def _haskell_rational_error(exc: Exception) -> Optional[str]:
+    """Haskell's text for cbor2's refusal of a tag-30 rational, else ``None``."""
+    text = str(exc)
+    if text.startswith(_CBOR2_RATIONAL_ERROR):
+        return text[len(_CBOR2_RATIONAL_ERROR) :]
+    return None
+
+
 # Tags whose decoded value no longer mirrors the wire structure in the way the scan
 # route expects: regular expressions (35) and MIME messages (36) keep the decoded
 # string inside the result. Deferring keeps both routes identical for them. The
 # reference tags (25, 28, 29, 256) stay tags on both routes.
 _HOOKED_SEMANTIC_DECODERS = {
-    # Bignums decode to ``BigNum``, an ``int`` that remembers its encoding, so that
-    # fixed-width integer fields can refuse them as Haskell's decodeWord* does.
-    2: decode_positive_bignum,
-    3: decode_negative_bignum,
-    # Tag 30 as the ledger's rationals read it (``decode_rational``), not cbor2's
-    # ``Fraction(*value)``, which takes ``[1, null]`` for 1.
-    30: decode_rational,
+    **_SEMANTIC_DECODERS,
     258: _decode_ordered_set,
     55799: _decode_self_describe,
     **{tag: _keep_tag(tag) for tag in _REFERENCE_TAGS},
@@ -1550,9 +1602,8 @@ def _loads_scan(payload: bytes, **kwargs: Any) -> Any:
     """Decode with cbor2, then restore representation from a byte scan of the input."""
     semantic_decoders = dict(kwargs.pop("semantic_decoders", {}))
     semantic_decoders.setdefault(258, _decode_ordered_set)
-    semantic_decoders.setdefault(2, decode_positive_bignum)
-    semantic_decoders.setdefault(3, decode_negative_bignum)
-    semantic_decoders.setdefault(30, decode_rational)
+    for tag, decoder in _SEMANTIC_DECODERS.items():
+        semantic_decoders.setdefault(tag, decoder)
     semantic_decoders.setdefault(55799, _decode_self_describe)
     for tag in _REFERENCE_TAGS:
         semantic_decoders.setdefault(tag, _keep_tag(tag))
@@ -1568,6 +1619,11 @@ def _loads_scan(payload: bytes, **kwargs: Any) -> Any:
             # One of pycardano's own tag decoders refused the content (a rational, a
             # bignum): its text is the Haskell decoder's, not cbor2's wrapper's.
             raise CBORDeserializeException(*cause.args) from exc
+        rational = _haskell_rational_error(exc)
+        if rational is not None:
+            # cbor2's tag 30 refused the rational: the text after its prefix is
+            # ``decodeRationalWithTag``'s.
+            raise CBORDeserializeException(rational) from exc
         raise CBORDeserializeException(*exc.args) from exc
     shape, offset = _scan_cbor(memoryview(payload))
     if offset != len(payload):

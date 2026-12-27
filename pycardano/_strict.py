@@ -157,6 +157,11 @@ def decode_rational(value: Any, immutable: bool) -> Fraction:
 
     Tag 30 is meaningful only there: Plutus data and metadata have no tag 30 and
     refuse it anyway.
+
+    Used only with a cbor2 that does not read tag 30 so itself (stock cbor2): it sees
+    the elements after cbor2 has resolved their tags, so it cannot refuse a bignum
+    under a longer tag head as cborg does (see ``_CBOR2_READS_RATIONALS`` in
+    :mod:`pycardano.serialization`).
     """
     if not isinstance(value, (list, tuple)) and not is_indefinite_array(value):
         raise DeserializeException("expected list len or indef")
