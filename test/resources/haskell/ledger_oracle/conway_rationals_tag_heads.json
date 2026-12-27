@@ -1,0 +1,1167 @@
+{
+ "description": "Tag-30 rationals in a whole Conway transaction (a pool margin, a committee threshold, the first pool and DRep voting thresholds, the ParameterChange ratios rho and a0), decoded at protocol version 9, with the answers of the pinned cardano-node 11.2.4 ledger oracle (op decode, kind tx). Frozen from vibe-node's packages/vibe-cardano/tests/ledger/golden/conway_rationals.oracle.jsonl (M7.1.4d, VNODE-686; python -m vibe.tools.oracle.rational_vectors, its 'case' numbers kept), with each row's transaction as vibe.tools.oracle.rational_vectors.PLACES builds it. The rows are the 26 that Haskell refuses and pycardano accepted while its own tag-30 decoder read the elements after cbor2 had resolved their tags (a bignum element under a longer tag head: d8 02, d9 00 02, da 00 00 00 02), and the probe rows Haskell accepts.",
+ "oracle": {
+  "image": "vibe-node/ledger-oracle:11.2.4-e4",
+  "image_id": "sha256:0d75268a21b0d6b1be8c1976c1e2716e454c3d78e5931f2dcd16845bba9ab30f",
+  "target": "cardano-node 11.2.4"
+ },
+ "rows": [
+  {
+   "case": 0,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "585dafe1884c7b3057bf69f44d52219744864735fa7f8a0280edd3eb46e6bb38"
+   },
+   "name": "pool margin: valid 1/20",
+   "place": "pool margin",
+   "rational": "d81e820114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d81e820114581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 15,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "f33381386be240a444e837f38c43daa0c3d17513fe04641e912cc74772188bd9"
+   },
+   "name": "pool margin: indefinite 1/20",
+   "place": "pool margin",
+   "rational": "d81e9f0114ff",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d81e9f0114ff581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 17,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "d9200381c01f5908546c28f6fe6d503a60cb9fceb9e887523bba7245667e0135"
+   },
+   "name": "pool margin: non-minimal numerator head",
+   "place": "pool margin",
+   "rational": "d81e82180114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d81e82180114581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 18,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "e06e4664e7fb8885d02ba5a63cac1877477e8ba71c4effaf113f700c243d2cd5"
+   },
+   "name": "pool margin: non-minimal denominator head",
+   "place": "pool margin",
+   "rational": "d81e82011b0000000000000014",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d81e82011b0000000000000014581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 19,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "531b2fae59e8bda876c063ddcad66e85615059ede64b9d29606d7099f5f004f9"
+   },
+   "name": "pool margin: bignum c2 numerator",
+   "place": "pool margin",
+   "rational": "d81e82c2410114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d81e82c2410114581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 20,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "1eb2cd96dcfdd2efe96cfe44c730efd1b4b56448d68c3a5f04d94e56f1e4b620"
+   },
+   "name": "pool margin: bignum c2 empty numerator",
+   "place": "pool margin",
+   "rational": "d81e82c24014",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d81e82c24014581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 21,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "64be53656ff8de2b8d35be37873713399b235c785412bfcfff7614c548f7a7d3"
+   },
+   "name": "pool margin: bignum c2 denominator",
+   "place": "pool margin",
+   "rational": "d81e8201c24114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d81e8201c24114581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 23,
+   "group": "probe",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 169 \"expected integer\")",
+    "offset": 169,
+    "ok": false
+   },
+   "name": "pool margin: bignum d8 02 numerator",
+   "place": "pool margin",
+   "rational": "d81e82d802410114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d81e82d802410114581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 24,
+   "group": "probe",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 170 \"expected integer\")",
+    "offset": 170,
+    "ok": false
+   },
+   "name": "pool margin: bignum d9 00 02 denominator",
+   "place": "pool margin",
+   "rational": "d81e8201d900024114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d81e8201d900024114581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 31,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "285a1e002e8a2d48adc1605b42f8731c9e834ed01da24e91a434de059db1c513"
+   },
+   "name": "pool margin: tag 30 two-byte head",
+   "place": "pool margin",
+   "rational": "d9001e820114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d9001e820114581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 43,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "54b1540d307338fe580357e1b26515c2cf5bbf11e7ec19f5a238c90c4953cc12"
+   },
+   "name": "pool margin: exactly one",
+   "place": "pool margin",
+   "rational": "d81e820707",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d81e820707581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 44,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "5fecb8dd21b8f9b472e2cbad533fa65192f0f4fe04b1d5602cf3b4a0e508e9e7"
+   },
+   "name": "pool margin: zero",
+   "place": "pool margin",
+   "rational": "d81e820005",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d81e820005581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 46,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "70275019924b0021b7233450a2fd47406d9502171f7a73d8e91c1884cb35f4f7"
+   },
+   "name": "committee threshold: valid 1/20",
+   "place": "committee threshold",
+   "rational": "d81e820114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8504f6d9010280a0d81e82011482781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 61,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "e4f37e8eb24e8748d10be415e82a88c29c7cad4392eed1ddb4a0a9fb3d5f6b73"
+   },
+   "name": "committee threshold: indefinite 1/20",
+   "place": "committee threshold",
+   "rational": "d81e9f0114ff",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8504f6d9010280a0d81e9f0114ff82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 63,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "2ab1c91562f51713076e5e007a85b15ee1ab6480815779aae2190e3ba8999f90"
+   },
+   "name": "committee threshold: non-minimal numerator head",
+   "place": "committee threshold",
+   "rational": "d81e82180114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8504f6d9010280a0d81e8218011482781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 64,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "c1555d4bc72712ddc5f076b92f2577766bed1213b24d2c8615e65f6425ee9da3"
+   },
+   "name": "committee threshold: non-minimal denominator head",
+   "place": "committee threshold",
+   "rational": "d81e82011b0000000000000014",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8504f6d9010280a0d81e82011b000000000000001482781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 65,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "690d38fe87e7dce6f69a24935f00fb18963612ca26217cdccc4b3c3af04de025"
+   },
+   "name": "committee threshold: bignum c2 numerator",
+   "place": "committee threshold",
+   "rational": "d81e82c2410114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8504f6d9010280a0d81e82c241011482781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 66,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "cd3f1f281f5b7d015da8570ce3d27ae4a152647a562bb811c686feae9696e39c"
+   },
+   "name": "committee threshold: bignum c2 empty numerator",
+   "place": "committee threshold",
+   "rational": "d81e82c24014",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8504f6d9010280a0d81e82c2401482781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 67,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "0e84919a9bb9901095c100e9d674e66827328cc2ad8a2ff860cf68d96fe182ee"
+   },
+   "name": "committee threshold: bignum c2 denominator",
+   "place": "committee threshold",
+   "rational": "d81e8201c24114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8504f6d9010280a0d81e8201c2411482781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 69,
+   "group": "probe",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 142 \"expected integer\")",
+    "offset": 142,
+    "ok": false
+   },
+   "name": "committee threshold: bignum d8 02 numerator",
+   "place": "committee threshold",
+   "rational": "d81e82d802410114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8504f6d9010280a0d81e82d80241011482781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 70,
+   "group": "probe",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 143 \"expected integer\")",
+    "offset": 143,
+    "ok": false
+   },
+   "name": "committee threshold: bignum d9 00 02 denominator",
+   "place": "committee threshold",
+   "rational": "d81e8201d900024114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8504f6d9010280a0d81e8201d90002411482781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 77,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "ed9bb583f188792a7e8c350e282cfd862c19c63ffe1b52d27f8e4a14aeb2a872"
+   },
+   "name": "committee threshold: tag 30 two-byte head",
+   "place": "committee threshold",
+   "rational": "d9001e820114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8504f6d9010280a0d9001e82011482781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 89,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "65e3eb578d63d94e74fd39ee461eef169662fb63f3b8c368201515409741f019"
+   },
+   "name": "committee threshold: exactly one",
+   "place": "committee threshold",
+   "rational": "d81e820707",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8504f6d9010280a0d81e82070782781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 90,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "378d34b95c0c820ed6a14a4e483108ad79304ecba54d9ce4dc4e18ca4672419c"
+   },
+   "name": "committee threshold: zero",
+   "place": "committee threshold",
+   "rational": "d81e820005",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8504f6d9010280a0d81e82000582781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 92,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "91ef761bc46f52c54d1433e50f96d63619a8a85612db1bd3bc4b3e15258c8817"
+   },
+   "name": "pool voting threshold: valid 1/20",
+   "place": "pool voting threshold",
+   "rational": "d81e820114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181985d81e820114d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 107,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "0dfc92fea2366b2b5d8b96698f72c8080dcf2cd5d0c8935f7b9f14f728f0c8a6"
+   },
+   "name": "pool voting threshold: indefinite 1/20",
+   "place": "pool voting threshold",
+   "rational": "d81e9f0114ff",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181985d81e9f0114ffd81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 109,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "04e6e322bc68f073e77271b0f5f78bdc5d233e241f1fb704c35bd5d69b4884eb"
+   },
+   "name": "pool voting threshold: non-minimal numerator head",
+   "place": "pool voting threshold",
+   "rational": "d81e82180114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181985d81e82180114d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 110,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "ed02548b29865b0be97558cf9dcb026f6cc16b60fa74d4fed9cfda33230c4fac"
+   },
+   "name": "pool voting threshold: non-minimal denominator head",
+   "place": "pool voting threshold",
+   "rational": "d81e82011b0000000000000014",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181985d81e82011b0000000000000014d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 111,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "f1f29078679993a834c28e87c73c4cd865e89c7fcaac352f7b1019caa25ecab9"
+   },
+   "name": "pool voting threshold: bignum c2 numerator",
+   "place": "pool voting threshold",
+   "rational": "d81e82c2410114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181985d81e82c2410114d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 112,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "4a4a481de5405d245421f6665f6434fc272956d294018daf4c01df8e6a0f8741"
+   },
+   "name": "pool voting threshold: bignum c2 empty numerator",
+   "place": "pool voting threshold",
+   "rational": "d81e82c24014",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181985d81e82c24014d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 113,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "7db9467c5a5dbc8d636f85ab8fe93759ed99395abc5fde31f6b64a9f2b16cc9b"
+   },
+   "name": "pool voting threshold: bignum c2 denominator",
+   "place": "pool voting threshold",
+   "rational": "d81e8201c24114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181985d81e8201c24114d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 115,
+   "group": "probe",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 141 \"expected integer\")",
+    "offset": 141,
+    "ok": false
+   },
+   "name": "pool voting threshold: bignum d8 02 numerator",
+   "place": "pool voting threshold",
+   "rational": "d81e82d802410114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181985d81e82d802410114d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 116,
+   "group": "probe",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 142 \"expected integer\")",
+    "offset": 142,
+    "ok": false
+   },
+   "name": "pool voting threshold: bignum d9 00 02 denominator",
+   "place": "pool voting threshold",
+   "rational": "d81e8201d900024114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181985d81e8201d900024114d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 123,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "affa72e319b78616e6efd34c2fc52ab6ea2b2f351cd0a22e9e3070a2eb0f01cb"
+   },
+   "name": "pool voting threshold: tag 30 two-byte head",
+   "place": "pool voting threshold",
+   "rational": "d9001e820114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181985d9001e820114d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 135,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "68b89190b11bbf97a2b25b63876150fb7babe11db08586d6e16b238071d44b8e"
+   },
+   "name": "pool voting threshold: exactly one",
+   "place": "pool voting threshold",
+   "rational": "d81e820707",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181985d81e820707d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 136,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "e4cc9789095f44e313a08455c888e3495a4a5af2546b1518c744027cce93b3f2"
+   },
+   "name": "pool voting threshold: zero",
+   "place": "pool voting threshold",
+   "rational": "d81e820005",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181985d81e820005d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 138,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "7e58a4cc913f17de0dc22add4144c2ce485eacdf4c12f81b21d6bb28e0f16008"
+   },
+   "name": "drep voting threshold: valid 1/20",
+   "place": "drep voting threshold",
+   "rational": "d81e820114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181a8ad81e820114d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 153,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "0ff646cd18f1dc924211fdaa262054b941c698b0f376b9f19d157264e30a091b"
+   },
+   "name": "drep voting threshold: indefinite 1/20",
+   "place": "drep voting threshold",
+   "rational": "d81e9f0114ff",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181a8ad81e9f0114ffd81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 155,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "a32283bcef6d81149b3eb408d58bd6d1b4e2ab9ee53f5552237c6d9adacd8cb0"
+   },
+   "name": "drep voting threshold: non-minimal numerator head",
+   "place": "drep voting threshold",
+   "rational": "d81e82180114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181a8ad81e82180114d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 156,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "15603f546a8260cde94970ce14c9f16502b586316ca49ad8db71ac076b0317bf"
+   },
+   "name": "drep voting threshold: non-minimal denominator head",
+   "place": "drep voting threshold",
+   "rational": "d81e82011b0000000000000014",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181a8ad81e82011b0000000000000014d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 157,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "55ee821f2ecd441939bcc304db9a85f9cdce65bdd7ade5248f9bdab4d41014d6"
+   },
+   "name": "drep voting threshold: bignum c2 numerator",
+   "place": "drep voting threshold",
+   "rational": "d81e82c2410114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181a8ad81e82c2410114d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 158,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "42935b59affe373564d34b951df55bb7ddc3c633b9a5b6d6a80af27530e149bf"
+   },
+   "name": "drep voting threshold: bignum c2 empty numerator",
+   "place": "drep voting threshold",
+   "rational": "d81e82c24014",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181a8ad81e82c24014d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 159,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "f5739cc22270063053e2734cfe5d01f1d088c06babcfe3c62bde8a262cada037"
+   },
+   "name": "drep voting threshold: bignum c2 denominator",
+   "place": "drep voting threshold",
+   "rational": "d81e8201c24114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181a8ad81e8201c24114d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 161,
+   "group": "probe",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 141 \"expected integer\")",
+    "offset": 141,
+    "ok": false
+   },
+   "name": "drep voting threshold: bignum d8 02 numerator",
+   "place": "drep voting threshold",
+   "rational": "d81e82d802410114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181a8ad81e82d802410114d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 162,
+   "group": "probe",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 142 \"expected integer\")",
+    "offset": 142,
+    "ok": false
+   },
+   "name": "drep voting threshold: bignum d9 00 02 denominator",
+   "place": "drep voting threshold",
+   "rational": "d81e8201d900024114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181a8ad81e8201d900024114d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 169,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "3d0e4c8b084591749fe07c305224750176623fb880f05f3147b461f03d57717c"
+   },
+   "name": "drep voting threshold: tag 30 two-byte head",
+   "place": "drep voting threshold",
+   "rational": "d9001e820114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181a8ad9001e820114d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 181,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "9ead130d8e03795cd7d1d583da5516e6df709ee88e866c3541708509cc2429dc"
+   },
+   "name": "drep voting threshold: exactly one",
+   "place": "drep voting threshold",
+   "rational": "d81e820707",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181a8ad81e820707d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 182,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "056a80b459df502c7cba314025ecc707e7c2e42d7214262314b75c232a9d394b"
+   },
+   "name": "drep voting threshold: zero",
+   "place": "drep voting threshold",
+   "rational": "d81e820005",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181a8ad81e820005d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 184,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "4328841b2941c43e4380c26aa3795d9d6c2a1dcb72925f4e277e66969df5c052"
+   },
+   "name": "pparam rho: valid 1/20",
+   "place": "pparam rho",
+   "rational": "d81e820114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad81e820114f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 199,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "8759799f424d79bfca7bf23f8462a4f2ffcbc5180e27849228247bada798114f"
+   },
+   "name": "pparam rho: indefinite 1/20",
+   "place": "pparam rho",
+   "rational": "d81e9f0114ff",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad81e9f0114fff682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 201,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "ed2a8713c374d5e0c25916e600f110a3fdc306e67a98e105841876fdb3daa0d4"
+   },
+   "name": "pparam rho: non-minimal numerator head",
+   "place": "pparam rho",
+   "rational": "d81e82180114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad81e82180114f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 202,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "260335610213a16906b18664627e89cac413047fe3a1fc523d198115ac2620c6"
+   },
+   "name": "pparam rho: non-minimal denominator head",
+   "place": "pparam rho",
+   "rational": "d81e82011b0000000000000014",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad81e82011b0000000000000014f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 203,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "1ab43cf52e38327346567d2ded44425d01c15a2845922b743aa89f5b0e28f620"
+   },
+   "name": "pparam rho: bignum c2 numerator",
+   "place": "pparam rho",
+   "rational": "d81e82c2410114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad81e82c2410114f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 204,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "e8844039832e34dbcb8f15d898ec521668cf483f7a0666b18c79bd4d2cb890f8"
+   },
+   "name": "pparam rho: bignum c2 empty numerator",
+   "place": "pparam rho",
+   "rational": "d81e82c24014",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad81e82c24014f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 205,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "92cfd94f2cd6234cb3f670f2978a9233c1933c73813f42b91190ec9d75ca4ab4"
+   },
+   "name": "pparam rho: bignum c2 denominator",
+   "place": "pparam rho",
+   "rational": "d81e8201c24114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad81e8201c24114f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 207,
+   "group": "probe",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 139 \"expected integer\")",
+    "offset": 139,
+    "ok": false
+   },
+   "name": "pparam rho: bignum d8 02 numerator",
+   "place": "pparam rho",
+   "rational": "d81e82d802410114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad81e82d802410114f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 208,
+   "group": "probe",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 140 \"expected integer\")",
+    "offset": 140,
+    "ok": false
+   },
+   "name": "pparam rho: bignum d9 00 02 denominator",
+   "place": "pparam rho",
+   "rational": "d81e8201d900024114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad81e8201d900024114f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 215,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "450689dbc757b523138f574848cb98ec69fa5bdcfc1cf29a7f6ccf284545244b"
+   },
+   "name": "pparam rho: tag 30 two-byte head",
+   "place": "pparam rho",
+   "rational": "d9001e820114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad9001e820114f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 227,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "5fde3db1214ff6d0613f604d72431f53734f08e86590d5f5e1714d921411cd3c"
+   },
+   "name": "pparam rho: exactly one",
+   "place": "pparam rho",
+   "rational": "d81e820707",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad81e820707f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 228,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "1a1e9cdc368c5d1c083746c4af8aa5df255817db860d0b6f881a96d7d4c27809"
+   },
+   "name": "pparam rho: zero",
+   "place": "pparam rho",
+   "rational": "d81e820005",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad81e820005f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 230,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "c2d5f550e1a66d35d21e9679e4028695501558ece7f60eb74bed848225d44a49"
+   },
+   "name": "pparam a0: valid 1/20",
+   "place": "pparam a0",
+   "rational": "d81e820114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d81e820114f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 245,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "f08bb4cef587dd027000c3d507edc7e2ae11fa3c2657afe5abae5e3138b5cba1"
+   },
+   "name": "pparam a0: indefinite 1/20",
+   "place": "pparam a0",
+   "rational": "d81e9f0114ff",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d81e9f0114fff682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 247,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "b7ceb3668d4e79f181c85fe726f41b220d8e624feccf8d4d4975d686b191463a"
+   },
+   "name": "pparam a0: non-minimal numerator head",
+   "place": "pparam a0",
+   "rational": "d81e82180114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d81e82180114f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 248,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "4591972c7a3a745dc8e4a644a9984a9773aaf809744f0adc079c30571bc903a4"
+   },
+   "name": "pparam a0: non-minimal denominator head",
+   "place": "pparam a0",
+   "rational": "d81e82011b0000000000000014",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d81e82011b0000000000000014f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 249,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "a6bc97116f723c01732dfc1ab42ea2f19c5244ac982a553f5fbab48ba6c227e0"
+   },
+   "name": "pparam a0: bignum c2 numerator",
+   "place": "pparam a0",
+   "rational": "d81e82c2410114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d81e82c2410114f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 250,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "c4d7ecced71096428648556bfd309fc91ed4244b98c311ea40599b29d2ca6f62"
+   },
+   "name": "pparam a0: bignum c2 empty numerator",
+   "place": "pparam a0",
+   "rational": "d81e82c24014",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d81e82c24014f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 251,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "0fc267e7a088ca5b821ee131c9b76cb24565deb11991c4d7c6930230fbd8ab50"
+   },
+   "name": "pparam a0: bignum c2 denominator",
+   "place": "pparam a0",
+   "rational": "d81e8201c24114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d81e8201c24114f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 253,
+   "group": "probe",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 139 \"expected integer\")",
+    "offset": 139,
+    "ok": false
+   },
+   "name": "pparam a0: bignum d8 02 numerator",
+   "place": "pparam a0",
+   "rational": "d81e82d802410114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d81e82d802410114f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 254,
+   "group": "probe",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 140 \"expected integer\")",
+    "offset": 140,
+    "ok": false
+   },
+   "name": "pparam a0: bignum d9 00 02 denominator",
+   "place": "pparam a0",
+   "rational": "d81e8201d900024114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d81e8201d900024114f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 261,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "f83e1c04de13ce6dbe176948291bb3c50f6cbf40fd4b0d8ff8a3ded832d0bec0"
+   },
+   "name": "pparam a0: tag 30 two-byte head",
+   "place": "pparam a0",
+   "rational": "d9001e820114",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d9001e820114f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 272,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "fbdeac69db9630a0c836909a095f6278fcd99a35b7d97f8f90c22f8854c8cfef"
+   },
+   "name": "pparam a0: above one",
+   "place": "pparam a0",
+   "rational": "d81e820302",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d81e820302f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 273,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "d96f160f72c539fb61cf5589eb134eeba13b28782c37cfc0b81626f53133d879"
+   },
+   "name": "pparam a0: exactly one",
+   "place": "pparam a0",
+   "rational": "d81e820707",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d81e820707f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 274,
+   "group": "probe",
+   "haskell": {
+    "ok": true,
+    "txid": "d700637a52235c175150709b6084a9162e9315ee805192ea118331e10fa838b6"
+   },
+   "name": "pparam a0: zero",
+   "place": "pparam a0",
+   "rational": "d81e820005",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d81e820005f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 315,
+   "group": "fuzz",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 143 \"expected integer\")",
+    "offset": 143,
+    "ok": false
+   },
+   "name": "fuzz 39",
+   "place": "drep voting threshold",
+   "rational": "d81e9f1800da000000024101ff",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181a8ad81e9f1800da000000024101ffd81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 670,
+   "group": "fuzz",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 142 \"expected integer\")",
+    "offset": 142,
+    "ok": false
+   },
+   "name": "fuzz 394",
+   "place": "pool voting threshold",
+   "rational": "d81e8214da0000000249010000000000000000",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181985d81e8214da0000000249010000000000000000d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 695,
+   "group": "fuzz",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 143 \"expected integer\")",
+    "offset": 143,
+    "ok": false
+   },
+   "name": "fuzz 419",
+   "place": "drep voting threshold",
+   "rational": "d81e9f1801d8024114ff",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181a8ad81e9f1801d8024114ffd81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 738,
+   "group": "fuzz",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 139 \"expected integer\")",
+    "offset": 139,
+    "ok": false
+   },
+   "name": "fuzz 462",
+   "place": "pparam rho",
+   "rational": "d81e82d900024200001bffffffffffffffff",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad81e82d900024200001bfffffffffffffffff682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 822,
+   "group": "fuzz",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 170 \"expected integer\")",
+    "offset": 170,
+    "ok": false
+   },
+   "name": "fuzz 546",
+   "place": "pool margin",
+   "rational": "d9001e9fd9000241141bffffffffffffffffff",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d9001e9fd9000241141bffffffffffffffffff581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 969,
+   "group": "fuzz",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 141 \"expected integer\")",
+    "offset": 141,
+    "ok": false
+   },
+   "name": "fuzz 693",
+   "place": "pool voting threshold",
+   "rational": "d81e82d9000241001a00000017",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a1181985d81e82d9000241001a00000017d81e820102d81e820102d81e820102d81e820102f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 985,
+   "group": "fuzz",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 170 \"expected integer\")",
+    "offset": 170,
+    "ok": false
+   },
+   "name": "fuzz 709",
+   "place": "pool margin",
+   "rational": "d9001e82d8024300000117",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d9001e82d8024300000117581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 1081,
+   "group": "fuzz",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 141 \"expected integer\")",
+    "offset": 141,
+    "ok": false
+   },
+   "name": "fuzz 805",
+   "place": "pparam a0",
+   "rational": "d81e821800da0000000340",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d81e821800da0000000340f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 1269,
+   "group": "fuzz",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 169 \"expected integer\")",
+    "offset": 169,
+    "ok": false
+   },
+   "name": "fuzz 993",
+   "place": "pool margin",
+   "rational": "d81e9fd900024300000218ffff",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d4004818a03581c505152535455565758595a5b5c5d5e5f606162636465666768696a6b5820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f1a1dcd65001a1443fd00d81e9fd900024300000218ffff581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8bd9010281581c707172737475767778797a7b7c7d7e7f808182838485868788898a8b838400190bb9440a000001f68301f67172656c61792e6578616d706c652e636f6d82026f7372762e6578616d706c652e636f6d82781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfa0f5f6"
+  },
+  {
+   "case": 1275,
+   "group": "fuzz",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 139 \"expected integer\")",
+    "offset": 139,
+    "ok": false
+   },
+   "name": "fuzz 999",
+   "place": "pparam rho",
+   "rational": "d81e9fd9000241011a0000ffffff",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad81e9fd9000241011a0000fffffff682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 1288,
+   "group": "fuzz",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 144 \"expected integer\")",
+    "offset": 144,
+    "ok": false
+   },
+   "name": "fuzz 1012",
+   "place": "committee threshold",
+   "rational": "d81e821800da000000024a00010000000000000000",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8504f6d9010280a0d81e821800da000000024a0001000000000000000082781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 1321,
+   "group": "fuzz",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 143 \"expected integer\")",
+    "offset": 143,
+    "ok": false
+   },
+   "name": "fuzz 1045",
+   "place": "committee threshold",
+   "rational": "d81e8200da0000000249010000000000000000",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8504f6d9010280a0d81e8200da000000024901000000000000000082781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 1364,
+   "group": "fuzz",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 139 \"expected integer\")",
+    "offset": 139,
+    "ok": false
+   },
+   "name": "fuzz 1088",
+   "place": "pparam a0",
+   "rational": "d81e82da0000000241141802",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a109d81e82da0000000241141802f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  },
+  {
+   "case": 1399,
+   "group": "fuzz",
+   "haskell": {
+    "error": "DecoderErrorDeserialiseFailure \"Tx\" (DeserialiseFailure 141 \"expected integer\")",
+    "offset": 141,
+    "ok": false
+   },
+   "name": "fuzz 1123",
+   "place": "pparam rho",
+   "rational": "d81e821800d900024101",
+   "version": 9,
+   "tx": "84a400d9010281825820e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00018182581d60e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfc1a004c4b40021a00030d401481841b000000174876e800581de0707172737475767778797a7b7c7d7e7f808182838485868788898a8b8400f6a10ad81e821800d900024101f682781a68747470733a2f2f6578616d706c652e636f6d2f612e6a736f6e5820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfa0f5f6"
+  }
+ ]
+}
