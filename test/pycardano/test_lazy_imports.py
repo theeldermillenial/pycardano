@@ -329,6 +329,60 @@ def test_package_docstrings_unchanged():
     assert pycardano.backend.__doc__ is None
 
 
+_STATIC_USE = """
+from typing import Dict, Union
+
+import pycardano
+import pycardano.backend
+from pycardano import *
+from pycardano.backend import OgmiosV6ChainContext as O6
+
+
+def use(
+    builder: pycardano.TransactionBuilder,
+    selector: LargestFirstSelector,
+    ogmios: O6,
+    blockfrost: pycardano.BlockFrostChainContext,
+    cli: pycardano.backend.CardanoCliChainContext,
+    change: SplitByPolicyChange,
+) -> Transaction:
+    selectors: list[UTxOSelector] = [selector, RandomImproveMultiAsset()]
+    contexts: list[ChainContext] = [ogmios, blockfrost, cli]
+    strategy: ChangeStrategy = change
+    datum: CIP68Datum = pycardano.cip.cip68.CIP68Datum(
+        metadata={}, version=1, extra=Unit()
+    )
+    signed: Union[str, Dict] = sign("m", PaymentSigningKey.generate())
+    builder.add_input_address(Address.from_primitive("addr"))
+    return builder.build_and_sign([], change_address=Address.from_primitive("a"))
+"""
+
+
+def test_static_type_checkers_see_the_lazy_names(tmp_path):
+    """Type checkers and IDEs do not run ``__getattr__``. They must still see
+    every lazily loaded name with its real type, as they did through the old
+    star imports, and ``from pycardano import *`` must still bind them."""
+    pytest.importorskip("mypy")
+    snippet = tmp_path / "static_use.py"
+    snippet.write_text(_STATIC_USE)
+    out = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--no-incremental",
+            "--follow-imports=silent",
+            "--cache-dir",
+            str(tmp_path / "mypy-cache"),
+            str(snippet),
+        ],
+        cwd=Path(__file__).parent.parent.parent,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
 if __name__ == "__main__":
     import pycardano
     import pycardano.backend

@@ -12,10 +12,19 @@
 # resolve to the same objects as before, and ``dir()`` lists the same names.
 # (The text lives in a comment, not a docstring, so __doc__ stays None as before.)
 
+import typing as _typing
 from importlib import import_module as _import_module
 
 from . import base
 from .base import *
+
+if _typing.TYPE_CHECKING:
+    # Static type checkers and IDEs do not run ``__getattr__`` below, so they
+    # are shown the old star imports. Nothing here runs.
+    from .blockfrost import *
+    from .cardano_cli import *
+    from .ogmios_v5 import *
+    from .ogmios_v6 import *
 
 # name -> submodule that defines it. A submodule's own name maps to itself.
 _LAZY = {
@@ -38,10 +47,23 @@ _LAZY = {
 }
 
 _HIDDEN = frozenset(
-    {"_import_module", "_LAZY", "_HIDDEN", "__getattr__", "__dir__", "__all__"}
+    {
+        "_import_module",
+        "_typing",
+        "_LAZY",
+        "_HIDDEN",
+        "__getattr__",
+        "__dir__",
+        "__all__",
+    }
 )
 
-__all__ = sorted({n for n in globals() if not n.startswith("_")} | set(_LAZY))
+# There was no __all__ before, so ``from pycardano.backend import *`` exported
+# every public name in the namespace; __all__ keeps exactly that set at run time.
+# Type checkers cannot evaluate it, and a computed __all__ makes them export
+# nothing on a star import, so they are left without one, as before.
+if not _typing.TYPE_CHECKING:
+    __all__ = sorted({n for n in globals() if not n.startswith("_")} | set(_LAZY))
 
 
 def __getattr__(name: str) -> object:

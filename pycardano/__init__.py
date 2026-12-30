@@ -13,13 +13,26 @@
 # snapshot of the surface taken before the change.
 # (The text lives in a comment, not a docstring, so __doc__ stays None as before.)
 
+import typing as _typing
 from importlib import import_module as _import_module
 
 from . import backend
 from .address import *
 from .backend import base
 from .backend.base import *
+
+if _typing.TYPE_CHECKING:
+    # Static type checkers and IDEs do not run ``__getattr__`` below, so they
+    # are shown the old star imports, in the old order. Nothing here runs.
+    from .backend import *
+
 from .certificate import *
+
+if _typing.TYPE_CHECKING:
+    from .change import *
+    from .cip import *
+    from .coinselection import *
+
 from .crypto import *
 from .exception import *
 from .governance import *
@@ -32,6 +45,10 @@ from .plutus import *
 from .pool_params import *
 from .serialization import *
 from .transaction import *
+
+if _typing.TYPE_CHECKING:
+    from .txbuilder import *
+
 from .update import *
 from .utils import *
 from .witness import *
@@ -127,12 +144,23 @@ _LAZY = {
 }
 
 _HIDDEN = frozenset(
-    {"_import_module", "_LAZY", "_HIDDEN", "__getattr__", "__dir__", "__all__"}
+    {
+        "_import_module",
+        "_typing",
+        "_LAZY",
+        "_HIDDEN",
+        "__getattr__",
+        "__dir__",
+        "__all__",
+    }
 )
 
 # There was no __all__ before, so ``from pycardano import *`` exported every
-# public name in the namespace; __all__ keeps exactly that set.
-__all__ = sorted({n for n in globals() if not n.startswith("_")} | set(_LAZY))
+# public name in the namespace; __all__ keeps exactly that set at run time.
+# Type checkers cannot evaluate it, and a computed __all__ makes them export
+# nothing on a star import, so they are left without one, as before.
+if not _typing.TYPE_CHECKING:
+    __all__ = sorted({n for n in globals() if not n.startswith("_")} | set(_LAZY))
 
 
 def __getattr__(name: str) -> object:
